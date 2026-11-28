@@ -121,7 +121,11 @@ Task operation shapes:
 {"delete":[{"taskId":"...","projectId":"..."}]}
 ```
 
-Task create/update exposes the observed Web API fields `content`, `desc`, `isAllDay`, `startDate`, `dueDate`, `timeZone`, `reminders`, `repeat`, `repeatFrom`, `repeatFlag`, `priority`, `columnId`, `tags`, `items`, and `isFloating`.
+Task create/update exposes the observed Web API fields `content`, `desc`, `isAllDay`, `startDate`, `dueDate`, `timeZone`, `reminders`, `repeat`, `repeatFrom`, `repeatFlag`, `repeatTaskId`, `exDate`, `priority`, `columnId`, `tags`, `items`, and `isFloating`.
+
+Recurring single-occurrence rescheduling (`dida task update <id> --project <p> --occurrence <time> --start <time> [--due <time>]`) reads the full task from `GET /batch/check/0` and submits a single atomic `POST /batch/task` containing both `update` (the preserved full series object with either an appended `YYYYMMDD` `exDate` for future occurrences or an advanced `startDate`/`dueDate` for the current head occurrence, plus decremented `COUNT` when present) and `add` (a detached non-recurring task linked via `repeatTaskId`). See [research/webapi-recurring-single-occurrence.md](research/webapi-recurring-single-occurrence.md).
+
+`POST /batch/task` `update` overwrites omitted date/recurrence fields (`startDate`, `dueDate`, `repeatFlag`) on the server; when updating a scheduled or recurring task as a whole, read it first and include fields you intend to keep.
 
 `priority` is represented internally as an optional field so `--priority 0` is sent explicitly and can clear an existing priority.
 

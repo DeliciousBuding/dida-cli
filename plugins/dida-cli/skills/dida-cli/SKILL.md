@@ -39,7 +39,8 @@ credentials.
 - Read a target back after writes when the channel supports it.
 - Use `dida official tools --json` to discover the live MCP tool catalog. The live server is authoritative.
 - Never print or ask the user to paste cookies, bearer tokens, OAuth secrets, private task exports, or raw sensitive response bodies.
-- `dida task update` is a full-object write. Do not use it to patch a single omitted field without first reading the task and planning the full payload.
+- Standard `dida task update` (without `--occurrence`) sends only passed flags, and the Web API clears omitted date/recurrence fields (`startDate`, `dueDate`, `repeatFlag`). Read the task first and pass existing schedule/repeat fields when updating a scheduled or recurring task as a whole.
+- For rescheduling a single cycle ("only this cycle") of a recurring task, use `dida task update <task-id> --project <project-id> --occurrence <time> --start <time> [--due <time>] --dry-run --json`, which reads the series task, preserves its fields, and sends an atomic `/batch/task` update+add without ever falling back to whole-series updates.
 
 ## Official MCP discovery
 
