@@ -11,25 +11,27 @@ import (
 )
 
 type TaskMutation struct {
-	ID         string        `json:"id,omitempty"`
-	ProjectID  string        `json:"projectId"`
-	Title      string        `json:"title,omitempty"`
-	Content    string        `json:"content,omitempty"`
-	Desc       string        `json:"desc,omitempty"`
-	AllDay     *bool         `json:"isAllDay,omitempty"`
-	StartDate  string        `json:"startDate,omitempty"`
-	DueDate    string        `json:"dueDate,omitempty"`
-	TimeZone   string        `json:"timeZone,omitempty"`
-	Reminders  []string      `json:"reminders,omitempty"`
-	Repeat     string        `json:"repeat,omitempty"`
-	RepeatFrom string        `json:"repeatFrom,omitempty"`
-	RepeatFlag string        `json:"repeatFlag,omitempty"`
-	Priority   *int          `json:"priority,omitempty"`
-	Status     *int          `json:"status,omitempty"`
-	ColumnID   string        `json:"columnId,omitempty"`
-	Tags       []string      `json:"tags,omitempty"`
-	Items      []SubTaskItem `json:"items,omitempty"`
-	IsFloating *bool         `json:"isFloating,omitempty"`
+	ID           string        `json:"id,omitempty"`
+	ProjectID    string        `json:"projectId"`
+	Title        string        `json:"title,omitempty"`
+	Content      string        `json:"content,omitempty"`
+	Desc         string        `json:"desc,omitempty"`
+	AllDay       *bool         `json:"isAllDay,omitempty"`
+	StartDate    string        `json:"startDate,omitempty"`
+	DueDate      string        `json:"dueDate,omitempty"`
+	TimeZone     string        `json:"timeZone,omitempty"`
+	Reminders    []string      `json:"reminders,omitempty"`
+	Repeat       string        `json:"repeat,omitempty"`
+	RepeatFrom   string        `json:"repeatFrom,omitempty"`
+	RepeatFlag   string        `json:"repeatFlag,omitempty"`
+	RepeatTaskID string        `json:"repeatTaskId,omitempty"`
+	ExDate       []string      `json:"exDate,omitempty"`
+	Priority     *int          `json:"priority,omitempty"`
+	Status       *int          `json:"status,omitempty"`
+	ColumnID     string        `json:"columnId,omitempty"`
+	Tags         []string      `json:"tags,omitempty"`
+	Items        []SubTaskItem `json:"items,omitempty"`
+	IsFloating   *bool         `json:"isFloating,omitempty"`
 }
 
 type SubTaskItem struct {
@@ -67,6 +69,12 @@ func (c *Client) CompleteTask(ctx context.Context, taskID string, projectID stri
 
 func (c *Client) DeleteTask(ctx context.Context, taskID string, projectID string) (map[string]any, error) {
 	payload := map[string]any{"delete": []map[string]string{{"taskId": taskID, "projectId": projectID}}}
+	return c.batchTask(ctx, payload)
+}
+
+// BatchTask submits a combined /batch/task mutation (for example, updating a
+// recurring series and adding a detached single-occurrence instance atomically).
+func (c *Client) BatchTask(ctx context.Context, payload map[string]any) (map[string]any, error) {
 	return c.batchTask(ctx, payload)
 }
 

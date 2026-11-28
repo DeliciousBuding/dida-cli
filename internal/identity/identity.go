@@ -26,8 +26,21 @@ type ChannelIdentity struct {
 	UserID     string `json:"userId,omitempty"`
 	Name       string `json:"name,omitempty"`
 	ProjectFP  string `json:"projectFingerprint,omitempty"`
+	CredFP     string `json:"credentialFingerprint,omitempty"`
 	VerifiedAt int64  `json:"verifiedAt"`
 	Source     string `json:"source,omitempty"`
+}
+
+// CredentialFingerprint hashes a secret credential into a non-reversible short
+// digest used strictly to detect when a channel's active credential changed
+// since the last `dida account verify`.
+func CredentialFingerprint(secret string) string {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("dida-cred-fp:" + secret))
+	return hex.EncodeToString(sum[:8])
 }
 
 // Store holds identities for all channels.
@@ -157,6 +170,13 @@ func EvaluateMatch(s *Store) MatchResult {
 // GuardMultiChannelWrite returns an error when write would touch multiple channels
 // that do not appear to be the same account. Env DIDA_ALLOW_CROSS_ACCOUNT=1 bypasses.
 func GuardMultiChannelWrite(channels []string) error {
+	return GuardMultiChannelWriteWithCreds(channels, nil)
+}
+
+// GuardMultiChannelWriteWithCreds additionally checks that the currently active
+// channel credentials match the credential fingerprints recorded during the last
+// `dida account verify` whenever both recorded and current fingerprints are present.
+func GuardMultiChannelWriteWithCreds(channels []string, currentCredFPs map[string]string) error {
 	if strings.TrimSpace(os.Getenv("DIDA_ALLOW_CROSS_ACCOUNT")) == "1" {
 		return nil
 	}
@@ -187,6 +207,19 @@ func GuardMultiChannelWrite(channels []string) error {
 	}
 	if !*res.Match {
 		return fmt.Errorf("identity mismatch between webapi and openapi (%s); re-login the same account on both channels or set DIDA_ALLOW_CROSS_ACCOUNT=1", res.Reason)
+	}
+	for _, ch := range []string{ChannelWebAPI, ChannelOpenAPI} {
+		cur := strings.TrimSpace(currentCredFPs[ch])
+		if cur == "" {
+			continue
+		}
+		rec, ok := s.Get(ch)
+		if !ok || strings.TrimSpace(rec.CredFP) == "" {
+			return fmt.Errorf("%s cached identity is not bound to the current credential; re-run: dida account verify --json", ch)
+		}
+		if rec.CredFP != cur {
+			return fmt.Errorf("%s credential changed since last identity verification; re-run: dida account verify --json", ch)
+		}
 	}
 	return nil
 }

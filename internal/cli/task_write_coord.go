@@ -16,22 +16,75 @@ import (
 )
 
 // applyTaskFieldNormalization normalizes --start/--due/--reminder after flag parse.
-func applyTaskFieldNormalization(start, due, tz string, reminders []string) (string, string, string, []string, error) {
-	if strings.TrimSpace(tz) == "" {
-		tz = "Asia/Shanghai"
+// When preserveEmptyTZ is true (used by task update), an omitted --timezone stays
+// empty in the returned timezone string while zoneless dates still parse in Asia/Shanghai.
+func applyTaskFieldNormalization(start, due, tz string, reminders []string, preserveEmptyTZ bool) (string, string, string, []string, error) {
+	explicitTZ := strings.TrimSpace(tz)
+	parseTZ := explicitTZ
+	if parseTZ == "" {
+		parseTZ = "Asia/Shanghai"
+	} else {
+		if _, err := loadValidatedLocation(explicitTZ); err != nil {
+			return "", "", "", nil, fmt.Errorf("--timezone: %w", err)
+		}
 	}
 	var err error
-	if start, err = normalizeTaskTime(start, tz); err != nil {
+	if start, err = normalizeTaskTimeStrict(start, parseTZ); err != nil {
 		return "", "", "", nil, fmt.Errorf("--start: %w", err)
 	}
-	if due, err = normalizeTaskTime(due, tz); err != nil {
+	if due, err = normalizeTaskTimeStrict(due, parseTZ); err != nil {
 		return "", "", "", nil, fmt.Errorf("--due: %w", err)
 	}
 	reminders, err = normalizeReminders(reminders)
 	if err != nil {
 		return "", "", "", nil, fmt.Errorf("--reminder: %w", err)
 	}
-	return start, due, tz, reminders, nil
+	outTZ := parseTZ
+	if preserveEmptyTZ && explicitTZ == "" {
+		outTZ = ""
+	}
+	return start, due, outTZ, reminders, nil
+}
+
+type coordClientError struct {
+	errType string
+	message string
+	hint    string
+}
+
+// resolveCoordinatedClients loads and pins both Web API and OpenAPI clients in a
+// single step and verifies that both active credentials match the fingerprints
+// recorded by `dida account verify`. Pinning the loaded Web client prevents TOCTOU
+// cookie rotation between identity verification and the subsequent write.
+func resolveCoordinatedClients() (*webapi.Client, *openapi.Client, *coordClientError) {
+	cookieTok, cookieErr := auth.LoadCookieToken()
+	if cookieErr != nil || strings.TrimSpace(cookieTok.Token) == "" {
+		return nil, nil, &coordClientError{
+			errType: "auth",
+			message: "missing cookie auth; run: dida auth cookie set --token-stdin --json",
+			hint:    "run: dida auth cookie set --token-stdin --json",
+		}
+	}
+	oaToken, _, err := openapi.LoadAccessToken()
+	if err != nil || strings.TrimSpace(oaToken) == "" {
+		return nil, nil, &coordClientError{
+			errType: "auth",
+			message: "reminders require OpenAPI auth (Web API string-array reminders return HTTP 500)",
+			hint:    "set DIDA365_OPENAPI_TOKEN or run: dida openapi login --browser --json && dida account verify --json",
+		}
+	}
+	credFPs := map[string]string{
+		identity.ChannelWebAPI:  identity.CredentialFingerprint(cookieTok.Token),
+		identity.ChannelOpenAPI: identity.CredentialFingerprint(oaToken),
+	}
+	if err := identity.GuardMultiChannelWriteWithCreds([]string{identity.ChannelWebAPI, identity.ChannelOpenAPI}, credFPs); err != nil {
+		return nil, nil, &coordClientError{
+			errType: "identity",
+			message: err.Error(),
+			hint:    "run: dida account verify --json",
+		}
+	}
+	return webapi.NewClient(cookieTok.Token), openapi.NewClient(oaToken), nil
 }
 
 func writeTaskWithOptionalReminders(
@@ -122,36 +175,28 @@ func writeTaskWithOptionalReminders(
 		return 0
 	}
 
-	// Execute path: identity guard + OpenAPI token required.
-	if err := identity.GuardMultiChannelWrite([]string{identity.ChannelWebAPI, identity.ChannelOpenAPI}); err != nil {
-		return failTyped(command, "identity", err.Error(), "run: dida account verify --json", jsonOut, stdout, stderr)
+	// Execute path: load & pin both channel clients with credential-bound identity guard.
+	webClient, oaClient, coordErr := resolveCoordinatedClients()
+	if coordErr != nil {
+		return failTyped(command, coordErr.errType, coordErr.message, coordErr.hint, jsonOut, stdout, stderr)
 	}
 
-	oaToken, err := openapi.LoadToken()
-	if err != nil || oaToken == nil || strings.TrimSpace(oaToken.AccessToken) == "" {
-		return failTyped(command, "auth",
-			"reminders require OpenAPI OAuth (Web API reminder writes return HTTP 500)",
-			"run: dida openapi login --browser --json && dida account verify --json",
-			jsonOut, stdout, stderr)
-	}
-
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	var webResult map[string]any
+	var err error
 	if isCreate {
-		webResult, err = executeMutation(func(ctx context.Context, client *webapi.Client) (map[string]any, error) {
-			return client.CreateTask(ctx, task)
-		})
+		webResult, err = webClient.CreateTask(ctx, task)
 	} else {
-		webResult, err = executeMutation(func(ctx context.Context, client *webapi.Client) (map[string]any, error) {
-			return client.UpdateTask(ctx, task)
-		})
+		webResult, err = webClient.UpdateTask(ctx, task)
 	}
 	if err != nil {
 		return failTyped(command, "api", err.Error(), "", jsonOut, stdout, stderr)
 	}
+	if idErr := extractBatchTaskErrors(webResult); len(idErr) > 0 {
+		return failTyped(command, "api", fmt.Sprintf("webapi batch/task reported item errors: %v", idErr), "", jsonOut, stdout, stderr)
+	}
 
-	oaClient := openapi.NewClient(oaToken.AccessToken)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	oaResult, oaErr := oaClient.UpdateTask(ctx, task.ID, openPayload)
 
 	userID := ""
@@ -165,12 +210,11 @@ func writeTaskWithOptionalReminders(
 	}
 
 	data := map[string]any{
-		"taskId":           task.ID,
-		"projectId":        task.ProjectID,
-		"result":           webResult,
-		"writePlan":        "web+openapi-reminders",
-		"remindersApplied": reminders,
-		"openapiResult":    oaResult,
+		"taskId":        task.ID,
+		"projectId":     task.ProjectID,
+		"result":        webResult,
+		"writePlan":     "web+openapi-reminders",
+		"openapiResult": oaResult,
 	}
 	if userID != "" {
 		data["accountUserId"] = userID
@@ -201,6 +245,7 @@ func writeTaskWithOptionalReminders(
 		fmt.Fprintf(stderr, "task id: %s\n", task.ID)
 		return 1
 	}
+	data["remindersApplied"] = reminders
 	if jsonOut {
 		return writeJSON(stdout, envelope{OK: true, Command: command, Meta: meta, Data: data})
 	}
@@ -236,21 +281,17 @@ func verifyAccountIdentities(ctx context.Context) (map[string]any, error) {
 		store = &identity.Store{Channels: map[string]identity.ChannelIdentity{}}
 	}
 
-	// Web via cookie + full sync project list
-	if _, err := auth.LoadCookieToken(); err == nil {
-		statusResult, err := executeRead(func(ctx context.Context, client *webapi.Client) (any, error) {
-			return client.UserStatus(ctx)
-		})
+	// Web via cookie + full sync project list (reuse the same loaded cookie client)
+	if cookieTok, err := auth.LoadCookieToken(); err == nil {
+		webClient := webapi.NewClient(cookieTok.Token)
+		status, err := webClient.UserStatus(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("webapi user status: %w", err)
 		}
-		status, _ := statusResult.(map[string]any)
-		profileResult, _ := executeRead(func(ctx context.Context, client *webapi.Client) (any, error) {
-			return client.UserProfile(ctx)
-		})
-		profile, _ := profileResult.(map[string]any)
+		profile, _ := webClient.UserProfile(ctx)
 		projectIDs := []string{}
-		if view, err := loadSyncView(); err == nil {
+		if syncPayload, err := webClient.FullSync(ctx); err == nil {
+			view := model.BuildSyncView(syncPayload.InboxID, syncPayload.Projects, syncPayload.Tasks, syncPayload.ProjectGroups, syncPayload.Tags, syncPayload.Filters, time.Now())
 			projectIDs = projectIDsFromSyncView(view)
 		}
 		store.Put(identity.ChannelIdentity{
@@ -258,14 +299,15 @@ func verifyAccountIdentities(ctx context.Context) (map[string]any, error) {
 			UserID:     identity.StringField(status, "userId"),
 			Name:       identity.StringField(profile, "displayName", "name"),
 			ProjectFP:  identity.ProjectFingerprint(projectIDs),
+			CredFP:     identity.CredentialFingerprint(cookieTok.Token),
 			VerifiedAt: time.Now().UnixMilli(),
 			Source:     "account-verify",
 		})
 	}
 
-	// OpenAPI via project list fingerprint
-	if token, err := openapi.LoadToken(); err == nil && token != nil && strings.TrimSpace(token.AccessToken) != "" {
-		client := openapi.NewClient(token.AccessToken)
+	// OpenAPI via personal token (DIDA365_OPENAPI_TOKEN) or saved OAuth token
+	if accessToken, _, err := openapi.LoadAccessToken(); err == nil && strings.TrimSpace(accessToken) != "" {
+		client := openapi.NewClient(accessToken)
 		projects, err := client.Projects(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("openapi project list: %w", err)
@@ -280,6 +322,7 @@ func verifyAccountIdentities(ctx context.Context) (map[string]any, error) {
 			UserID:     userID,
 			Name:       name,
 			ProjectFP:  fp,
+			CredFP:     identity.CredentialFingerprint(accessToken),
 			VerifiedAt: time.Now().UnixMilli(),
 			Source:     "account-verify",
 		})

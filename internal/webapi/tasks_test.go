@@ -108,6 +108,55 @@ func TestTaskUpdateCanSendAllDayFalse(t *testing.T) {
 	}
 }
 
+func TestBatchTaskCombinedUpdateAndAddShape(t *testing.T) {
+	var payload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Method + " " + r.URL.Path; got != "POST /batch/task" {
+			t.Fatalf("request = %s, want POST /batch/task", got)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id2etag":  map[string]any{"series-1": "e1", "exc-1": "e2"},
+			"id2error": map[string]any{},
+		})
+	}))
+	defer server.Close()
+
+	client := NewClient("test-token")
+	client.BaseURL = server.URL
+	res, err := client.BatchTask(context.Background(), map[string]any{
+		"update": []TaskMutation{{
+			ID:         "series-1",
+			ProjectID:  "p1",
+			RepeatFlag: "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO",
+			ExDate:     []string{"20261214"},
+		}},
+		"add": []TaskMutation{{
+			ID:           "exc-1",
+			ProjectID:    "p1",
+			Title:        "Detached occurrence",
+			RepeatTaskID: "series-1",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("BatchTask() error = %v", err)
+	}
+	if _, ok := res["id2etag"]; !ok {
+		t.Fatalf("response missing id2etag: %#v", res)
+	}
+	upd := payload["update"].([]any)[0].(map[string]any)
+	add := payload["add"].([]any)[0].(map[string]any)
+	if add["repeatTaskId"] != "series-1" {
+		t.Fatalf("add.repeatTaskId = %v, want series-1", add["repeatTaskId"])
+	}
+	ex := upd["exDate"].([]any)
+	if len(ex) != 1 || ex[0] != "20261214" {
+		t.Fatalf("update.exDate = %#v, want [20261214]", ex)
+	}
+}
+
 func TestProjectTasksUsesProjectEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Method + " " + r.URL.Path; got != "GET /project/p1/tasks" {

@@ -383,6 +383,7 @@ Usage:
   dida task get <task-id> [--json]
   dida task create --project <project-id> --title <title> [task fields...] [--dry-run] [--json]
   dida task update <task-id> --project <project-id> [task fields...] [--dry-run] [--json]
+  dida task update <task-id> --project <project-id> --occurrence <time> --start <time> [--due <time>] [--dry-run] [--json]
   dida task complete <task-id> --project <project-id> [--dry-run] [--json]
   dida task delete <task-id> --project <project-id> --yes [--dry-run] [--json]
   dida task move <task-id> --from <project-id> --to <project-id> [--dry-run] [--json]
@@ -413,6 +414,9 @@ Task fields:
   --repeat <rule>         Repeat rule from Web API
   --repeat-from <value>   Repeat base
   --repeat-flag <value>   Repeat flag
+  --occurrence <time>     Reschedule only one occurrence of a recurring task (update only;
+                          matches original occurrence time and detaches a linked instance
+                          via atomic /batch/task update+add; never falls back to whole series)
   --all-day | --not-all-day
   --floating | --not-floating
 `))
