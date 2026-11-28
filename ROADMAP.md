@@ -30,8 +30,8 @@ Latest release: `v0.2.10` (2026-10-23).
 
 | Channel | Auth | Status |
 |---|---|---|
-| Web API | Browser cookie `t` | Primary, widest coverage |
-| Official MCP | `DIDA365_TOKEN=dp_...` | Focused wrappers + guarded generic call over MCP `2026-07-28`; live catalog is 57 tools |
+| Web API | Browser cookie `t` | Primary, widest coverage (including recurring single-occurrence `--occurrence` rescheduling on `main`) |
+| Official MCP | `DIDA365_TOKEN=dp_...` | Focused wrappers + guarded generic call over MCP `2026-07-28`; live catalog is 59 tools |
 | Official OpenAPI | Personal API token or OAuth access token | First-class project/task/focus/habit + generic constrained `call` for newer resources |
 
 ### Distribution
@@ -49,6 +49,12 @@ Latest release: `v0.2.10` (2026-10-23).
 - All HTTP clients have explicit timeouts (30-60s) and response size limits
 - Error messages redact tokens and sensitive patterns
 - Upgrade enforces checksum verification (fails if checksums.txt missing)
+
+### Unreleased (post-v0.2.10)
+
+- Single-occurrence ("only this cycle") recurring task rescheduling via `dida task update --occurrence <time> --start ... [--due ...]` (Issue `#35`): pure-stdlib RRULE occurrence matching/advancement + atomic `POST /batch/task` (`update` series via `exDate`/head advance + `add` detached `repeatTaskId` instance), fail-closed with zero whole-series fallback.
+- CLI write safety and ergonomics hardening: prevent `--dry-run`/`--yes`/`--json` from being swallowed as option values, validate explicit `--timezone` strictly and omit implicit `timeZone` on `task update`, bind multi-channel reminder identity verification to active credential fingerprints (including `DIDA365_OPENAPI_TOKEN`), and omit `remindersApplied` on partial OpenAPI failure.
+- CI Go toolchain bumped to `1.26.11` (`GO-2026-6859`) and npm release visibility verification added.
 
 ### Shipped in v0.2.10
 
@@ -204,8 +210,8 @@ Acceptance:
 
 ## Workstream B: Productize Official MCP
 
-Current state is generic introspection plus generic call.
-Next step is selective promotion, not blind duplication.
+First-class wrappers for core project/task/habit/focus operations are shipped alongside generic `official tools`/`show`/`call` introspection.
+Next step is selective promotion of newly added live tools (59 tools as of 2026-11-29), not blind duplication.
 
 ### B1. Promote High-Value MCP Tools
 
@@ -407,9 +413,9 @@ Priority order:
 - `checksums.txt`
 - release notes with install commands
 
-Status: implemented and published through `v0.2.6`; release `v0.2.6` includes
-six platform archives, `checksums.txt`, npm provenance, archive attestations,
-and a package-manager repo export artifact handoff for the next tag release.
+Status: implemented and published through `v0.2.10`; releases include
+six platform archives, `checksums.txt`, npm OIDC provenance, archive attestations,
+and a package-manager repo export artifact handoff.
 Workflow-dispatch trigger exists for manual re-triggering.
 
 ### F2. Install Scripts
@@ -434,7 +440,8 @@ Native macOS installer smoke remains pending.
 - `bin/dida` forwards to the downloaded binary
 - npm auto-publish on tag push (release workflow)
 
-Status: published as `@delicious233/dida-cli@0.2.6` with npm README metadata.
+Status: published as `@delicious233/dida-cli@0.2.10` with npm README metadata
+and GitHub Actions OIDC trusted publishing.
 npm auto-publish on tag push is in the release workflow. Postinstall binary
 download is covered by Windows and Linux npm install smoke jobs.
 
@@ -481,7 +488,7 @@ package id, and local validation boundary before a maintainer uses
 | README rewrite | Done | Condensed, better structure, collapsed verbose sections |
 | `dida completion` | Done | bash/zsh/fish/powershell, hardcoded templates |
 | `dida doctor` upgrade check | Done | Explicit `--check-upgrade`; JSON status plus one-line text output |
-| Staticcheck gate | Done | `make staticcheck`, CI, release validation, and release-check use Staticcheck v0.7.0 |
+| Staticcheck gate | Done | `make staticcheck`, CI, release validation, and release-check use Staticcheck v0.8.2 |
 | CLI coverage floor | Done | `internal/cli` coverage is 61.3%; keep new work above 60% |
 
 ### G2. v0.3.0 Scope (next milestone)

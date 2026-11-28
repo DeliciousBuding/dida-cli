@@ -226,7 +226,7 @@ func runTaskCreate(args []string, jsonOut bool, stdout io.Writer, stderr io.Writ
 	if err != nil {
 		return failTyped("task create", "validation", err.Error(), "run: dida task --help", jsonOut, stdout, stderr)
 	}
-	start, due, tz, reminders, err := applyTaskFieldNormalization(opts.StartDate, opts.DueDate, opts.TimeZone, opts.Reminders)
+	start, due, tz, reminders, err := applyTaskFieldNormalization(opts.StartDate, opts.DueDate, opts.TimeZone, opts.Reminders, false)
 	if err != nil {
 		return failTyped("task create", "validation", err.Error(), "run: dida task --help", jsonOut, stdout, stderr)
 	}
@@ -262,7 +262,10 @@ func runTaskUpdate(args []string, jsonOut bool, stdout io.Writer, stderr io.Writ
 	if err != nil {
 		return failTyped("task update", "validation", err.Error(), "run: dida task --help", jsonOut, stdout, stderr)
 	}
-	start, due, tz, reminders, err := applyTaskFieldNormalization(opts.StartDate, opts.DueDate, opts.TimeZone, opts.Reminders)
+	if opts.HasOccurrence {
+		return runTaskUpdateSingleOccurrence(opts, jsonOut, stdout, stderr)
+	}
+	start, due, tz, reminders, err := applyTaskFieldNormalization(opts.StartDate, opts.DueDate, opts.TimeZone, opts.Reminders, true)
 	if err != nil {
 		return failTyped("task update", "validation", err.Error(), "run: dida task --help", jsonOut, stdout, stderr)
 	}
@@ -506,26 +509,46 @@ type taskCreateOptions struct {
 }
 
 type taskUpdateOptions struct {
-	TaskID     string
-	ProjectID  string
-	Title      string
-	Content    string
-	Desc       string
-	AllDay     *bool
-	StartDate  string
-	DueDate    string
-	TimeZone   string
-	Reminders  []string
-	Repeat     string
-	RepeatFrom string
-	RepeatFlag string
-	Priority   int
-	ColumnID   string
-	Tags       []string
-	Items      []webapi.SubTaskItem
-	IsFloating *bool
-	DryRun     bool
-	Yes        bool
+	TaskID        string
+	ProjectID     string
+	Occurrence    string
+	HasOccurrence bool
+	Title         string
+	Content       string
+	Desc          string
+	AllDay        *bool
+	StartDate     string
+	DueDate       string
+	TimeZone      string
+	Reminders     []string
+	Repeat        string
+	RepeatFrom    string
+	RepeatFlag    string
+	Priority      int
+	ColumnID      string
+	Tags          []string
+	Items         []webapi.SubTaskItem
+	IsFloating    *bool
+	DryRun        bool
+	Yes           bool
+}
+
+// isControlSafetyFlag returns true for CLI control/safety flags that should never
+// be silently swallowed as the value of a preceding option like --title or --start.
+func isControlSafetyFlag(arg string) bool {
+	switch arg {
+	case "--dry-run", "--yes", "--json", "-j", "--help", "-h", "--occurrence":
+		return true
+	default:
+		return false
+	}
+}
+
+func requireFlagValue(args []string, index int, flagName string, what string) (string, error) {
+	if index >= len(args) || isControlSafetyFlag(args[index]) {
+		return "", fmt.Errorf("%s requires %s", flagName, what)
+	}
+	return args[index], nil
 }
 
 type taskIDProjectOptions struct {
@@ -560,22 +583,25 @@ func parseTaskCreateFlags(args []string) (taskCreateOptions, error) {
 			opts.ProjectID = projectID
 			i++
 		case "--title", "-t":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a title", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a title")
+			if err != nil {
+				return opts, err
 			}
-			opts.Title = args[i+1]
+			opts.Title = v
 			i++
 		case "--content", "-c":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires content", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "content")
+			if err != nil {
+				return opts, err
 			}
-			opts.Content = args[i+1]
+			opts.Content = v
 			i++
 		case "--desc":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--desc requires a value")
+			v, err := requireFlagValue(args, i+1, "--desc", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Desc = args[i+1]
+			opts.Desc = v
 			i++
 		case "--all-day":
 			value := true
@@ -584,46 +610,53 @@ func parseTaskCreateFlags(args []string) (taskCreateOptions, error) {
 			value := false
 			opts.AllDay = &value
 		case "--start":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--start requires a date")
+			v, err := requireFlagValue(args, i+1, "--start", "a date")
+			if err != nil {
+				return opts, err
 			}
-			opts.StartDate = args[i+1]
+			opts.StartDate = v
 			i++
 		case "--due", "-d":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a date", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a date")
+			if err != nil {
+				return opts, err
 			}
-			opts.DueDate = args[i+1]
+			opts.DueDate = v
 			i++
 		case "--timezone", "--time-zone":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a timezone", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a timezone")
+			if err != nil {
+				return opts, err
 			}
-			opts.TimeZone = args[i+1]
+			opts.TimeZone = v
 			i++
 		case "--reminder":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--reminder requires a value")
+			v, err := requireFlagValue(args, i+1, "--reminder", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Reminders = append(opts.Reminders, args[i+1])
+			opts.Reminders = append(opts.Reminders, v)
 			i++
 		case "--repeat":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--repeat requires a value")
+			v, err := requireFlagValue(args, i+1, "--repeat", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Repeat = args[i+1]
+			opts.Repeat = v
 			i++
 		case "--repeat-from":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--repeat-from requires a value")
+			v, err := requireFlagValue(args, i+1, "--repeat-from", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.RepeatFrom = args[i+1]
+			opts.RepeatFrom = v
 			i++
 		case "--repeat-flag":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--repeat-flag requires a value")
+			v, err := requireFlagValue(args, i+1, "--repeat-flag", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.RepeatFlag = args[i+1]
+			opts.RepeatFlag = v
 			i++
 		case "--priority":
 			if i+1 >= len(args) {
@@ -646,22 +679,25 @@ func parseTaskCreateFlags(args []string) (taskCreateOptions, error) {
 			opts.ColumnID = columnID
 			i++
 		case "--tag":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--tag requires a tag name")
+			v, err := requireFlagValue(args, i+1, "--tag", "a tag name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Tags = append(opts.Tags, args[i+1])
+			opts.Tags = append(opts.Tags, v)
 			i++
 		case "--tags":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--tags requires comma-separated tag names")
+			v, err := requireFlagValue(args, i+1, "--tags", "comma-separated tag names")
+			if err != nil {
+				return opts, err
 			}
-			opts.Tags = append(opts.Tags, splitCSV(args[i+1])...)
+			opts.Tags = append(opts.Tags, splitCSV(v)...)
 			i++
 		case "--item":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--item requires a checklist item title")
+			v, err := requireFlagValue(args, i+1, "--item", "a checklist item title")
+			if err != nil {
+				return opts, err
 			}
-			opts.Items = append(opts.Items, webapi.SubTaskItem{Title: args[i+1]})
+			opts.Items = append(opts.Items, webapi.SubTaskItem{Title: v})
 			i++
 		case "--floating":
 			value := true
@@ -712,23 +748,37 @@ func parseTaskUpdateFlags(args []string) (taskUpdateOptions, error) {
 			}
 			opts.ProjectID = projectID
 			i++
-		case "--title", "-t":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a title", args[i])
+		case "--occurrence":
+			v, err := requireFlagValue(args, i+1, "--occurrence", "an occurrence date/time")
+			if err != nil {
+				return opts, err
 			}
-			opts.Title = args[i+1]
+			if strings.TrimSpace(v) == "" {
+				return opts, fmt.Errorf("--occurrence requires a non-empty occurrence date/time")
+			}
+			opts.Occurrence = v
+			opts.HasOccurrence = true
+			i++
+		case "--title", "-t":
+			v, err := requireFlagValue(args, i+1, args[i], "a title")
+			if err != nil {
+				return opts, err
+			}
+			opts.Title = v
 			i++
 		case "--content", "-c":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires content", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "content")
+			if err != nil {
+				return opts, err
 			}
-			opts.Content = args[i+1]
+			opts.Content = v
 			i++
 		case "--desc":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--desc requires a value")
+			v, err := requireFlagValue(args, i+1, "--desc", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Desc = args[i+1]
+			opts.Desc = v
 			i++
 		case "--all-day":
 			value := true
@@ -737,46 +787,53 @@ func parseTaskUpdateFlags(args []string) (taskUpdateOptions, error) {
 			value := false
 			opts.AllDay = &value
 		case "--start":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--start requires a date")
+			v, err := requireFlagValue(args, i+1, "--start", "a date")
+			if err != nil {
+				return opts, err
 			}
-			opts.StartDate = args[i+1]
+			opts.StartDate = v
 			i++
 		case "--due", "-d":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a date", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a date")
+			if err != nil {
+				return opts, err
 			}
-			opts.DueDate = args[i+1]
+			opts.DueDate = v
 			i++
 		case "--timezone", "--time-zone":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a timezone", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a timezone")
+			if err != nil {
+				return opts, err
 			}
-			opts.TimeZone = args[i+1]
+			opts.TimeZone = v
 			i++
 		case "--reminder":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--reminder requires a value")
+			v, err := requireFlagValue(args, i+1, "--reminder", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Reminders = append(opts.Reminders, args[i+1])
+			opts.Reminders = append(opts.Reminders, v)
 			i++
 		case "--repeat":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--repeat requires a value")
+			v, err := requireFlagValue(args, i+1, "--repeat", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Repeat = args[i+1]
+			opts.Repeat = v
 			i++
 		case "--repeat-from":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--repeat-from requires a value")
+			v, err := requireFlagValue(args, i+1, "--repeat-from", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.RepeatFrom = args[i+1]
+			opts.RepeatFrom = v
 			i++
 		case "--repeat-flag":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--repeat-flag requires a value")
+			v, err := requireFlagValue(args, i+1, "--repeat-flag", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.RepeatFlag = args[i+1]
+			opts.RepeatFlag = v
 			i++
 		case "--priority":
 			if i+1 >= len(args) {
@@ -799,22 +856,25 @@ func parseTaskUpdateFlags(args []string) (taskUpdateOptions, error) {
 			opts.ColumnID = columnID
 			i++
 		case "--tag":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--tag requires a tag name")
+			v, err := requireFlagValue(args, i+1, "--tag", "a tag name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Tags = append(opts.Tags, args[i+1])
+			opts.Tags = append(opts.Tags, v)
 			i++
 		case "--tags":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--tags requires comma-separated tag names")
+			v, err := requireFlagValue(args, i+1, "--tags", "comma-separated tag names")
+			if err != nil {
+				return opts, err
 			}
-			opts.Tags = append(opts.Tags, splitCSV(args[i+1])...)
+			opts.Tags = append(opts.Tags, splitCSV(v)...)
 			i++
 		case "--item":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--item requires a checklist item title")
+			v, err := requireFlagValue(args, i+1, "--item", "a checklist item title")
+			if err != nil {
+				return opts, err
 			}
-			opts.Items = append(opts.Items, webapi.SubTaskItem{Title: args[i+1]})
+			opts.Items = append(opts.Items, webapi.SubTaskItem{Title: v})
 			i++
 		case "--floating":
 			value := true
@@ -832,6 +892,12 @@ func parseTaskUpdateFlags(args []string) (taskUpdateOptions, error) {
 	}
 	if strings.TrimSpace(opts.ProjectID) == "" {
 		return opts, fmt.Errorf("missing project id; use --project <project-id>")
+	}
+	if opts.HasOccurrence {
+		if err := validateSingleOccurrenceFlags(opts); err != nil {
+			return opts, err
+		}
+		return opts, nil
 	}
 	if opts.Title == "" && opts.Content == "" && opts.Desc == "" && opts.StartDate == "" && opts.DueDate == "" && opts.TimeZone == "" && len(opts.Reminders) == 0 && opts.Repeat == "" && opts.RepeatFrom == "" && opts.RepeatFlag == "" && opts.Priority < 0 && opts.ColumnID == "" && len(opts.Tags) == 0 && len(opts.Items) == 0 && opts.AllDay == nil && opts.IsFloating == nil {
 		return opts, fmt.Errorf("no updates provided")

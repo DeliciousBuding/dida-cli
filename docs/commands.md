@@ -234,6 +234,7 @@ dida task create --project <project-id> --title <title> --start "2026-07-18T20:0
 dida task update <task-id> --project <project-id> --title <title> --json
 dida task update <task-id> --project <project-id> --priority 0 --json
 dida task update <task-id> --project <project-id> --tags work,deep --column <column-id> --json
+dida task update <task-id> --project <project-id> --occurrence "2026-12-07T09:00:00+08:00" --start "2026-12-08T10:00:00+08:00" --due "2026-12-08T11:00:00+08:00" --dry-run --json
 dida task complete <task-id> --project <project-id> --json
 dida task delete <task-id> --project <project-id> --dry-run --json
 dida task delete <task-id> --project <project-id> --yes --json
@@ -257,16 +258,18 @@ Task create/update support these Web API fields:
 |---|---|
 | `--content <text>` | Plain task content |
 | `--desc <markdown>` | Rich description field |
-| `--start <time>` / `--due <time>` | Start and due timestamps |
-| `--timezone <zone>` | IANA timezone, for example `Asia/Shanghai` |
+| `--start <time>` / `--due <time>` | Normalized to Dida UTC wire time (`YYYY-MM-DDTHH:mm:ss.000+0000`); accepts RFC3339, `YYYY-MM-DD[ HH:MM]` |
+| `--timezone <zone>` | Valid IANA timezone, for example `Asia/Shanghai` (validated strictly; omitted on `task update` unless explicitly passed) |
 | `--tag <name>` / `--tags a,b` | Tags |
 | `--item <title>` | Checklist item; repeatable |
 | `--column <id>` | Kanban column id |
-| `--start <time>` / `--due <time>` | Normalized to Dida UTC wire time (`YYYY-MM-DDTHH:mm:ss.000+0000`); accepts RFC3339, `YYYY-MM-DD[ HH:MM]` |
-| `--reminder <value>` | Human `30m`/`15min`/`1h`/`at-start` or `TRIGGER:-PT30M`. With reminders, CLI writes Web body then OpenAPI reminders after `dida account verify` identity match. Web-only reminder fields return HTTP 500. |
+| `--reminder <value>` | Human `30m`/`15min`/`1h`/`at-start` or `TRIGGER:-PT30M`. With reminders, CLI writes Web body then OpenAPI reminders after `dida account verify` identity match (supports both `DIDA365_OPENAPI_TOKEN` and saved OAuth tokens). Web-only string reminders return HTTP 500. |
 | `--repeat <rule>` / `--repeat-from <value>` / `--repeat-flag <value>` | Repeat metadata |
+| `--occurrence <time>` | `task update` only: reschedule a single occurrence ("only this cycle") of a recurring task. Reads active sync, validates the occurrence against the RRULE, and sends an atomic `POST /batch/task` (`update` series via `exDate` or head advance + `add` detached instance with `repeatTaskId`). Fails closed without falling back to whole-series updates when the occurrence cannot be located or the rule is unsupported (such as `repeatFrom=2` or `ERULE:`). |
 | `--all-day` / `--not-all-day` | All-day toggle |
 | `--floating` / `--not-floating` | Floating task toggle |
+
+> Note: On the Web API `POST /batch/task`, standard `task update` (without `--occurrence`) sends only the flags you specify, and the upstream server clears omitted date/recurrence fields on full-object updates. Read the task first with `dida task get <task-id> --json` and pass existing dates/repeat flags when updating a scheduled or recurring task as a whole. Single-occurrence `--occurrence` updates automatically read and preserve the full series object.
 
 ## Project, Folder, Tag, and Column Writes
 

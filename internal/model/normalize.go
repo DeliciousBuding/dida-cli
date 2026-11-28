@@ -46,6 +46,9 @@ type Task struct {
 	Repeat        string           `json:"repeat,omitempty"`
 	RepeatFrom    string           `json:"repeatFrom,omitempty"`
 	RepeatFlag    string           `json:"repeatFlag,omitempty"`
+	RepeatTaskID  string           `json:"repeatTaskId,omitempty"`
+	ExDate        []string         `json:"exDate,omitempty"`
+	TimeZone      string           `json:"timeZone,omitempty"`
 	IsFloating    bool             `json:"isFloating,omitempty"`
 	Overdue       bool             `json:"overdue,omitempty"`
 	Raw           any              `json:"raw,omitempty"`
@@ -160,6 +163,9 @@ func NormalizeTasks(items []map[string]any, projectNames map[string]string, now 
 			Repeat:       str(item["repeat"]),
 			RepeatFrom:   str(item["repeatFrom"]),
 			RepeatFlag:   str(item["repeatFlag"]),
+			RepeatTaskID: str(item["repeatTaskId"]),
+			ExDate:       stringSlice(item["exDate"]),
+			TimeZone:     str(item["timeZone"]),
 			IsFloating:   boolish(FirstPresent(item, "isFloating")),
 			Raw:          item,
 		}

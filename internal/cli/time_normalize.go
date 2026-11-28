@@ -12,10 +12,28 @@ import (
 // and OpenAPI task writes (UTC with millisecond precision, offset without colon).
 const didaWireTimeUTC = "2006-01-02T15:04:05.000+0000"
 
+// loadValidatedLocation validates an explicit IANA timezone name (such as
+// "Asia/Shanghai" or "UTC") and returns its *time.Location.
+func loadValidatedLocation(tz string) (*time.Location, error) {
+	tz = strings.TrimSpace(tz)
+	if tz == "" {
+		return time.LoadLocation("Asia/Shanghai")
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, fmt.Errorf("invalid timezone %q; use a valid IANA timezone (e.g. Asia/Shanghai, UTC)", tz)
+	}
+	return loc, nil
+}
+
 // normalizeTaskTime converts a user-supplied --start/--due value into the Dida
 // wire format in UTC. Empty input is left empty. When the value has no zone,
 // it is interpreted in defaultTZ (IANA, e.g. Asia/Shanghai).
 func normalizeTaskTime(value string, defaultTZ string) (string, error) {
+	return normalizeTaskTimeStrict(value, defaultTZ)
+}
+
+func normalizeTaskTimeStrict(value string, defaultTZ string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return "", nil
@@ -23,9 +41,11 @@ func normalizeTaskTime(value string, defaultTZ string) (string, error) {
 
 	loc := time.Local
 	if strings.TrimSpace(defaultTZ) != "" {
-		if loaded, err := time.LoadLocation(defaultTZ); err == nil {
-			loc = loaded
+		loaded, err := loadValidatedLocation(defaultTZ)
+		if err != nil {
+			return "", err
 		}
+		loc = loaded
 	}
 
 	// Zoneless forms first so YYYY-MM-DD and local wall times use defaultTZ.

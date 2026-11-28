@@ -34,6 +34,9 @@ dumping ground for raw captures, secrets, cookies, or local machine paths.
 - [Web API gap catalog](webapi-gap-catalog.md): remaining private Web API gaps.
 - [Web API probe log](webapi-probe-log.md): probe results and next evidence
   needed before implementation.
+- [Web API recurring single-occurrence notes](webapi-recurring-single-occurrence.md):
+  verified `POST /batch/task` update+add (`exDate` / series advance + `repeatTaskId`)
+  protocol and fail-closed boundaries for Issue `#35`.
 
 ## Documentation Rules
 

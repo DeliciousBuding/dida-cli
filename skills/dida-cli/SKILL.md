@@ -115,11 +115,16 @@ Preview generated task writes first:
 ```bash
 dida task create --project <project-id> --title "Example" --dry-run --json
 dida task update <task-id> --project <project-id> --title "New title" --dry-run --json
+dida task update <task-id> --project <project-id> --occurrence "2026-12-07T09:00:00+08:00" --start "2026-12-08T10:00:00+08:00" --due "2026-12-08T11:00:00+08:00" --dry-run --json
 dida task move <task-id> --from <project-id> --to <project-id> --dry-run --json
 dida task parent <task-id> --parent <parent-task-id> --project <project-id> --dry-run --json
 ```
 
-Use first-class task field flags instead of raw payloads: `--content`, `--desc`, `--start`, `--due`, `--timezone`, `--tag`, `--tags`, `--item`, `--column`, `--reminder`, `--repeat`, `--repeat-from`, `--repeat-flag`, `--all-day`, and `--floating`.
+Use first-class task field flags instead of raw payloads: `--content`, `--desc`, `--start`, `--due`, `--timezone`, `--tag`, `--tags`, `--item`, `--column`, `--reminder`, `--repeat`, `--repeat-from`, `--repeat-flag`, `--occurrence`, `--all-day`, and `--floating`.
+
+Important Web API update behavior:
+- Standard `dida task update` (without `--occurrence`) sends only the flags you specify, and the Web API clears omitted `startDate`/`dueDate`/`repeatFlag` fields. Read the task first with `dida task get <task-id> --json` and pass existing schedule/repeat fields when updating a scheduled or recurring task as a whole.
+- To reschedule **only one occurrence** ("only this cycle") of a recurring task, pass `--occurrence <rfc3339-or-local-time>` along with `--start`/`--due` (never combine with `--repeat*`). The CLI reads the full series task, validates the occurrence against the RRULE, and sends an atomic `/batch/task` (`update` series via `exDate` or head advance + `add` detached instance with `repeatTaskId`). Unsupported rules (`repeatFrom=2`, `ERULE:`) or unmatched occurrences fail closed and never fall back to mutating the whole series.
 
 Time inputs accept RFC3339, `YYYY-MM-DD[ HH:MM]`, or Dida wire UTC and are normalized before write. Reminder inputs accept human forms (`30m`, `15min`, `1h`, `at-start`) or `TRIGGER:-PT30M`.
 

@@ -7,7 +7,22 @@ Version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `dida task update --occurrence <time> --start <time> [--due <time>]` to
+  reschedule a single occurrence ("only this cycle") of a recurring task via
+  an atomic `POST /batch/task` (`update` series via `exDate` or head advance
+  + `add` detached instance linked via `repeatTaskId`), failing closed without
+  ever falling back to a whole-series update (`#35`).
+
 ### Fixed
+- Safety flags (`--dry-run`, `--yes`, `--json`, `--help`) are no longer
+  swallowed as values for preceding task flags such as `--title` or `--start`.
+- `task update` no longer injects a default `timeZone` when `--timezone` is
+  omitted, and explicit invalid IANA timezone names now fail validation.
+- Multi-channel reminder coordination (`account verify` and `task create/update
+  --reminder`) now supports `DIDA365_OPENAPI_TOKEN` in addition to saved OAuth
+  tokens, binds cached identity matches to active credential fingerprints, and
+  omits `remindersApplied` when the OpenAPI reminder step fails.
 - npm release jobs now wait for the official registry to expose the tagged
   version and update `latest`, instead of treating an asynchronous
   `npm publish` request as immediately installable.

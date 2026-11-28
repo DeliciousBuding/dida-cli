@@ -77,3 +77,48 @@ func TestGuardMultiChannelWrite(t *testing.T) {
 		t.Fatalf("allow env should bypass: %v", err)
 	}
 }
+
+func TestGuardMultiChannelWriteWithCredsDetectsRotation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DIDA_CONFIG_DIR", dir)
+	t.Setenv("DIDA_ALLOW_CROSS_ACCOUNT", "")
+
+	webFP := CredentialFingerprint("cookie-v1")
+	oaFP := CredentialFingerprint("oa-v1")
+	s := &Store{Channels: map[string]ChannelIdentity{
+		ChannelWebAPI:  {Channel: ChannelWebAPI, ProjectFP: "same", CredFP: webFP},
+		ChannelOpenAPI: {Channel: ChannelOpenAPI, ProjectFP: "same", CredFP: oaFP},
+	}}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := GuardMultiChannelWriteWithCreds([]string{ChannelWebAPI, ChannelOpenAPI}, map[string]string{
+		ChannelWebAPI:  webFP,
+		ChannelOpenAPI: oaFP,
+	}); err != nil {
+		t.Fatalf("matching credential fingerprints should pass: %v", err)
+	}
+
+	if err := GuardMultiChannelWriteWithCreds([]string{ChannelWebAPI, ChannelOpenAPI}, map[string]string{
+		ChannelWebAPI:  CredentialFingerprint("cookie-v2"),
+		ChannelOpenAPI: oaFP,
+	}); err == nil {
+		t.Fatalf("rotated webapi credential should fail closed")
+	}
+
+	// Legacy identity.json without credentialFingerprint must fail closed when active credentials are checked.
+	legacy := &Store{Channels: map[string]ChannelIdentity{
+		ChannelWebAPI:  {Channel: ChannelWebAPI, ProjectFP: "same"},
+		ChannelOpenAPI: {Channel: ChannelOpenAPI, ProjectFP: "same"},
+	}}
+	if err := legacy.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := GuardMultiChannelWriteWithCreds([]string{ChannelWebAPI, ChannelOpenAPI}, map[string]string{
+		ChannelWebAPI:  webFP,
+		ChannelOpenAPI: oaFP,
+	}); err == nil {
+		t.Fatalf("legacy unbound identity.json should require re-verification when checking active credentials")
+	}
+}
