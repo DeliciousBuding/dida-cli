@@ -13,16 +13,48 @@ Version numbers follow [Semantic Versioning](https://semver.org/).
   an atomic `POST /batch/task` (`update` series via `exDate` or head advance
   + `add` detached instance linked via `repeatTaskId`), failing closed without
   ever falling back to a whole-series update (`#35`).
+- `dida upgrade --dry-run` and `dida upgrade --version vX.Y.Z` for safe update
+  previews and pinned upgrades/rollbacks, plus `checksums.txt` fallback when
+  the GitHub REST API is rate-limited and `DIDA_DOWNLOAD_BASE` mirror support
+  across `dida upgrade`, `install.sh`, `install.ps1`, and `npm/scripts/install.js`.
+- Optional automated Homebrew tap and Scoop bucket sync in the release workflow
+  when `HOMEBREW_TAP_TOKEN` or `SCOOP_BUCKET_TOKEN` secrets are configured.
+- Property-based and invariant regression test suites covering RRULE temporal
+  algebra, CLI flag-swallowing across all write parsers, semver ordering,
+  normalization idempotency, and security counterexamples.
 
 ### Fixed
 - Safety flags (`--dry-run`, `--yes`, `--json`, `--help`) are no longer
-  swallowed as values for preceding task flags such as `--title` or `--start`.
+  swallowed as values for preceding task, project, folder, tag, column,
+  comment, attachment, closed-list, or upgrade flags, and unknown flag typos
+  are no longer accepted as positional names or search queries.
 - `task update` no longer injects a default `timeZone` when `--timezone` is
   omitted, and explicit invalid IANA timezone names now fail validation.
 - Multi-channel reminder coordination (`account verify` and `task create/update
   --reminder`) now supports `DIDA365_OPENAPI_TOKEN` in addition to saved OAuth
-  tokens, binds cached identity matches to active credential fingerprints, and
-  omits `remindersApplied` when the OpenAPI reminder step fails.
+  tokens, runs `account verify` channel checks in parallel, preserves cached
+  project fingerprints on transient sync failures, binds cached identity matches
+  to active credential fingerprints, and omits `remindersApplied` when the
+  OpenAPI reminder step fails.
+- Hardened core CLI/client invariants discovered in audit:
+  - Atomic temp-file + rename writes in `TokenStore.Save` and `identity.Store.Save`.
+  - Strict `dida365.com` domain check in Playwright browser cookie capture.
+  - Cryptographic `crypto/rand` OAuth `state`, non-empty state enforcement,
+    loopback `--host` validation, synchronous callback listener bind error
+    reporting, and shell-safe Windows OAuth browser launching.
+  - Reject non-object `--args-json` (such as `null`) in Official MCP commands
+    to prevent nil-map panics, raise SSE scanner buffer to 16 MiB and flush
+    EOF-terminated SSE frames.
+  - Path traversal/host injection guards in `raw get` and URL path escaping in
+    `ClosedItems`, download size limit in `DownloadTaskAttachment`, CRLF
+    sanitization in multipart headers, strict ISO-8601 duration checks in
+    `normalizeReminder`, `id2error` failure detection across all Web API batch
+    mutations, non-null JSON arrays for empty quadrants, and strip auth/cookie
+    headers on cross-host or HTTPS-downgrade redirects.
+  - Atomic binary staging in `install.sh`, `npm/scripts/install.js`, and
+    `dida upgrade`, retry + rename-aside handling in `install.ps1`, parallel
+    checksum/archive download + `http://` mirror support in `npm/scripts/install.js`,
+    and exact PID matching with retries in the Windows deferred upgrade script.
 - npm release jobs now wait for the official registry to expose the tagged
   version and update `latest`, instead of treating an asynchronous
   `npm publish` request as immediately installable.

@@ -158,8 +158,8 @@ async def main():
         while asyncio.get_event_loop().time() < deadline:
             cookies = await context.cookies()
             for cookie in cookies:
-                domain = cookie.get("domain", "")
-                if cookie.get("name") == "t" and "dida365.com" in domain and cookie.get("value"):
+                domain = cookie.get("domain", "").strip().lower().lstrip(".")
+                if cookie.get("name") == "t" and (domain == "dida365.com" or domain.endswith(".dida365.com")) and cookie.get("value"):
                     token_cookie = cookie
                     break
             if token_cookie:

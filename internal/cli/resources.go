@@ -47,10 +47,11 @@ func parseProjectCreateFlags(args []string) (resourceOptions, error) {
 			opts.ID = projectID
 			i++
 		case "--name", "-n":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Name = args[i+1]
+			opts.Name = v
 			i++
 		case "--group":
 			if i+1 >= len(args) {
@@ -67,7 +68,7 @@ func parseProjectCreateFlags(args []string) (resourceOptions, error) {
 		case "--yes":
 			opts.Yes = true
 		default:
-			if opts.Name == "" {
+			if opts.Name == "" && !strings.HasPrefix(args[i], "-") {
 				opts.Name = args[i]
 				continue
 			}
@@ -93,10 +94,11 @@ func parseProjectUpdateFlags(args []string) (resourceOptions, error) {
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--name", "-n":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Name = args[i+1]
+			opts.Name = v
 			i++
 		case "--group":
 			if i+1 >= len(args) {
@@ -137,17 +139,18 @@ func parseNamedCreateFlags(args []string) (resourceOptions, error) {
 			opts.ID = id
 			i++
 		case "--name", "-n":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Name = args[i+1]
+			opts.Name = v
 			i++
 		case "--dry-run":
 			opts.DryRun = true
 		case "--yes":
 			opts.Yes = true
 		default:
-			if opts.Name == "" {
+			if opts.Name == "" && !strings.HasPrefix(args[i], "-") {
 				opts.Name = args[i]
 				continue
 			}
@@ -173,10 +176,11 @@ func parseNamedUpdateFlags(args []string, command string) (resourceOptions, erro
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--name", "-n":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Name = args[i+1]
+			opts.Name = v
 			i++
 		case "--dry-run":
 			opts.DryRun = true
@@ -224,28 +228,32 @@ func parseTagCreateFlags(args []string) (resourceOptions, error) {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--name", "-n":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Name = args[i+1]
+			opts.Name = v
 			i++
 		case "--color", "-c":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a color", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a color")
+			if err != nil {
+				return opts, err
 			}
-			opts.Color = args[i+1]
+			opts.Color = v
 			i++
 		case "--parent", "-p":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a parent tag name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a parent tag name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Parent = args[i+1]
+			opts.Parent = v
 			i++
 		case "--label":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--label requires a value")
+			v, err := requireFlagValue(args, i+1, "--label", "a value")
+			if err != nil {
+				return opts, err
 			}
-			opts.Label = args[i+1]
+			opts.Label = v
 			i++
 		case "--dry-run":
 			opts.DryRun = true
@@ -311,17 +319,18 @@ func parseColumnCreateFlags(args []string) (resourceOptions, error) {
 			opts.ProjectID = projectID
 			i++
 		case "--name", "-n":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a name", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a name")
+			if err != nil {
+				return opts, err
 			}
-			opts.Name = args[i+1]
+			opts.Name = v
 			i++
 		case "--dry-run":
 			opts.DryRun = true
 		case "--yes":
 			opts.Yes = true
 		default:
-			if opts.Name == "" {
+			if opts.Name == "" && !strings.HasPrefix(args[i], "-") {
 				opts.Name = args[i]
 				continue
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/DeliciousBuding/dida-cli/internal/webapi"
 )
@@ -67,7 +68,7 @@ func parseSearchAllFlags(args []string) (string, int, bool, error) {
 		case "--full":
 			full = true
 		default:
-			if query == "" {
+			if query == "" && !strings.HasPrefix(args[i], "-") {
 				query = args[i]
 				continue
 			}

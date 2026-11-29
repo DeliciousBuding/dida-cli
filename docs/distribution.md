@@ -99,11 +99,16 @@ The `npm/` directory contains the published npm wrapper package:
   ignored `bin/dida-bin`
 - `npm pack --dry-run --json` verifies that the package contains only
   `bin/dida`, `scripts/install.js`, and `package.json`
-- release workflow npm preflight checks the npm token, duplicate package
-  version, package contents, and provenance-ready publish path before creating
-  the GitHub Release
+- release workflow npm packaging checks duplicate package versions, package
+  contents, and OIDC Trusted Publishing provenance before publishing to npm
 - release metadata and release notes are validated by reusable scripts under
   `scripts/` and by CI before tag publishing
+- `install.sh`, `install.ps1`, `npm/scripts/install.js`, and `dida upgrade`
+  all honor `DIDA_DOWNLOAD_BASE` for custom mirror/proxy downloads and retry
+  transient HTTP failures
+- `dida upgrade` falls back to `checksums.txt` when the GitHub REST API is
+  rate-limited, supports `--dry-run` and `--version vX.Y.Z`, and reports
+  detected `install_method` (`standalone`, `npm`, `homebrew`, `scoop`, `winget`)
 
 Before each publish:
 

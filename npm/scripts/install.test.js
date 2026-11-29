@@ -206,3 +206,33 @@ test("parses latest asset name from checksums", () => {
     resolvedVersion: "v1.2.4",
   });
 });
+
+test("supports DIDA_DOWNLOAD_BASE mirror override and normalizes bare DIDA_VERSION", () => {
+  const plan = installer.createInstallPlan({
+    env: {
+      DIDA_VERSION: "0.2.10",
+      DIDA_DOWNLOAD_BASE: "https://mirror.example.com/dida/v0.2.10/",
+    },
+    platform: "darwin",
+    arch: "arm64",
+  });
+
+  assert.equal(plan.version, "v0.2.10");
+  assert.equal(plan.base, "https://mirror.example.com/dida/v0.2.10");
+});
+
+test("retries HTTP 429 rate-limit responses", async () => {
+  const get = fakeGet([
+    { statusCode: 429, body: "slow down" },
+    { statusCode: 200, body: "ok" },
+  ]);
+
+  const body = await installer.requestBuffer("https://example.test/archive.tar.gz", {
+    get,
+    retryDelayMs: 0,
+    wait: async () => {},
+  });
+
+  assert.equal(body.toString("utf8"), "ok");
+  assert.equal(get.seen.length, 2);
+});

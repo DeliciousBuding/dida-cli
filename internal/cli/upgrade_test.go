@@ -778,6 +778,112 @@ func TestBuildWindowsReplacementScriptExecutes(t *testing.T) {
 	}
 }
 
+func TestUpgradeFallsBackToChecksumsWhenGitHubAPIRateLimited(t *testing.T) {
+	var assetName string
+	if runtime.GOOS == "windows" {
+		assetName = "dida_v9.8.7_windows_" + runtime.GOARCH + ".zip"
+	} else {
+		assetName = "dida_v9.8.7_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+	}
+	checksumsBody := strings.Repeat("a", 64) + "  " + assetName + "\n"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+		case "/latest/download/checksums.txt":
+			_, _ = w.Write([]byte(checksumsBody))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	origAPI := releasesLatestURL
+	origChecksums := releasesLatestChecksumsURL
+	origBase := releasesDownloadBaseURL
+	origVersion := versionFromBuild
+	releasesLatestURL = server.URL + "/api/latest"
+	releasesLatestChecksumsURL = server.URL + "/latest/download/checksums.txt"
+	releasesDownloadBaseURL = server.URL + "/download"
+	versionFromBuild = "v0.2.10"
+	defer func() {
+		releasesLatestURL = origAPI
+		releasesLatestChecksumsURL = origChecksums
+		releasesDownloadBaseURL = origBase
+		versionFromBuild = origVersion
+	}()
+
+	var stdout, stderr bytes.Buffer
+	code := runUpgrade([]string{"--dry-run"}, true, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("runUpgrade(--dry-run) code = %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, stdout.String())
+	}
+	data := env["data"].(map[string]any)
+	if data["resolution"] != "checksums_fallback" {
+		t.Fatalf("resolution = %v, want checksums_fallback", data["resolution"])
+	}
+	if data["target_version"] != "v9.8.7" {
+		t.Fatalf("target_version = %v, want v9.8.7", data["target_version"])
+	}
+	if data["dry_run"] != true {
+		t.Fatalf("dry_run = %v, want true", data["dry_run"])
+	}
+}
+
+func TestUpgradeDryRunAndPinnedVersion(t *testing.T) {
+	var downloads int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	origBase := releasesDownloadBaseURL
+	origVersion := versionFromBuild
+	releasesDownloadBaseURL = server.URL + "/releases/download"
+	versionFromBuild = "v0.2.11"
+	defer func() {
+		releasesDownloadBaseURL = origBase
+		versionFromBuild = origVersion
+	}()
+
+	var stdout, stderr bytes.Buffer
+	code := runUpgrade([]string{"--version", "0.2.10", "--dry-run"}, true, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("runUpgrade(--version 0.2.10 --dry-run) code = %d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	if downloads != 0 {
+		t.Fatalf("--version --dry-run made %d network requests, want 0", downloads)
+	}
+	var env map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, stdout.String())
+	}
+	data := env["data"].(map[string]any)
+	if data["target_version"] != "v0.2.10" {
+		t.Fatalf("target_version = %v, want v0.2.10", data["target_version"])
+	}
+	if data["resolution"] != "pinned_version" {
+		t.Fatalf("resolution = %v, want pinned_version", data["resolution"])
+	}
+}
+
+func TestVerifyChecksumAcceptsUppercaseHex(t *testing.T) {
+	data := []byte("hello world")
+	hash := sha256.Sum256(data)
+	upper := strings.ToUpper(hex.EncodeToString(hash[:]))
+	checksums := []byte(upper + "  test-archive.tar.gz\n")
+	if err := verifyChecksum(data, checksums, "test-archive.tar.gz"); err != nil {
+		t.Fatalf("verifyChecksum(uppercase) error = %v", err)
+	}
+}
+
 func closeOnce(ch chan struct{}) {
 	select {
 	case <-ch:

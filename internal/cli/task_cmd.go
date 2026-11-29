@@ -437,7 +437,7 @@ func parseSearchFlags(args []string) (string, int, bool, error) {
 		case "--compact", "--brief":
 			compact = true
 		default:
-			if query == "" {
+			if query == "" && !strings.HasPrefix(args[i], "-") {
 				query = args[i]
 				continue
 			}
@@ -710,7 +710,7 @@ func parseTaskCreateFlags(args []string) (taskCreateOptions, error) {
 		case "--yes":
 			opts.Yes = true
 		default:
-			if opts.Title == "" {
+			if opts.Title == "" && !strings.HasPrefix(args[i], "-") {
 				opts.Title = args[i]
 				continue
 			}

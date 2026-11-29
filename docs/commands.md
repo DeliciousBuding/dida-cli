@@ -480,8 +480,10 @@ errors, path mistakes, and server failures without enabling raw writes.
 ## Upgrade
 
 ```bash
-dida upgrade --json              # Check for updates and self-upgrade
-dida upgrade --check --json      # Only check, do not install
+dida upgrade --json                        # Check for updates and self-upgrade
+dida upgrade --check --json                # Only check, do not install
+dida upgrade --dry-run --json              # Preview resolved release URLs and install method
+dida upgrade --version v0.2.10 --dry-run --json  # Preview pinned version upgrade/rollback
 ```
 
 For a combined diagnostic, use `dida doctor --check-upgrade --json`. It reports

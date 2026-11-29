@@ -6,9 +6,38 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"strings"
 )
 
 var versionFromBuild = "dev"
+
+type upgradeOptions struct {
+	CheckOnly     bool
+	DryRun        bool
+	TargetVersion string
+}
+
+func parseUpgradeFlags(args []string) (upgradeOptions, error) {
+	opts := upgradeOptions{}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--check":
+			opts.CheckOnly = true
+		case "--dry-run":
+			opts.DryRun = true
+		case "--version":
+			v, err := requireFlagValue(args, i+1, "--version", "a release tag such as v0.2.10")
+			if err != nil {
+				return opts, err
+			}
+			opts.TargetVersion = strings.TrimSpace(v)
+			i++
+		default:
+			return opts, fmt.Errorf("unknown flag %q", args[i])
+		}
+	}
+	return opts, nil
+}
 
 func runUpgrade(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) int {
 	if hasHelpFlag(args) {
@@ -16,16 +45,37 @@ func runUpgrade(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer)
 		return 0
 	}
 
-	checkOnly := hasFlag(args, "--check")
-	metadataClient := &http.Client{Timeout: metadataDownloadTimeout}
-	artifactClient := &http.Client{Timeout: artifactDownloadTimeout}
-
-	release, info, err := latestUpgradeMetadata(versionFromBuild, metadataClient)
+	opts, err := parseUpgradeFlags(args)
 	if err != nil {
-		return failTyped("upgrade", "network", fmt.Sprintf("check for updates failed: %v", err), "check your internet connection and try again", jsonOut, stdout, stderr)
+		return failTyped("upgrade", "validation", err.Error(), "run: dida upgrade --help", jsonOut, stdout, stderr)
 	}
 
+	metadataClient := &http.Client{Timeout: metadataDownloadTimeout}
+	artifactClient := &http.Client{Timeout: artifactDownloadTimeout}
 	current := versionFromBuild
+
+	installMethod, installHint := currentInstallMethod()
+
+	var release *githubRelease
+	var info upgradeInfo
+	if opts.TargetVersion != "" {
+		release, err = fetchReleaseByTag(opts.TargetVersion, resolveUpgradeDownloadBase())
+		if err != nil {
+			return failTyped("upgrade", "validation", err.Error(), "specify a release version like --version v0.2.10", jsonOut, stdout, stderr)
+		}
+		info = upgradeInfo{
+			CurrentVersion: current,
+			LatestVersion:  release.TagName,
+			NeedsUpdate:    normalizeVersion(release.TagName) != normalizeVersion(current),
+			ReleaseURL:     fmt.Sprintf("https://github.com/%s/releases/tag/%s", defaultRepo, release.TagName),
+			Resolution:     "pinned_version",
+		}
+	} else {
+		release, info, err = latestUpgradeMetadata(current, metadataClient)
+		if err != nil {
+			return failTyped("upgrade", "network", fmt.Sprintf("check for updates failed: %v", err), "check your internet connection and try again", jsonOut, stdout, stderr)
+		}
+	}
 
 	if !info.NeedsUpdate {
 		if jsonOut {
@@ -35,7 +85,7 @@ func runUpgrade(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer)
 		return 0
 	}
 
-	if checkOnly {
+	if opts.CheckOnly {
 		if jsonOut {
 			return writeJSON(stdout, envelope{OK: true, Command: "upgrade", Data: info})
 		}
@@ -50,13 +100,36 @@ func runUpgrade(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer)
 			fmt.Sprintf("no release asset found for %s/%s", runtime.GOOS, runtime.GOARCH),
 			"check https://github.com/"+defaultRepo+"/releases", jsonOut, stdout, stderr)
 	}
-
-	if !jsonOut {
-		fmt.Fprintf(stdout, "Downloading %s (%s -> %s)...\n", asset.Name, current, release.TagName)
-	}
 	checksumsAsset := findChecksumsAsset(release)
 	if checksumsAsset == nil {
 		return failTyped("upgrade", "checksum", "checksums.txt not found in release assets", "the release may be incomplete; try again later or download manually from "+info.ReleaseURL, jsonOut, stdout, stderr)
+	}
+
+	if opts.DryRun {
+		plan := map[string]any{
+			"dry_run":          true,
+			"current_version":  current,
+			"target_version":   release.TagName,
+			"needs_update":     info.NeedsUpdate,
+			"resolution":       info.Resolution,
+			"install_method":   installMethod,
+			"upgrade_hint":     installHint,
+			"asset":            asset.Name,
+			"download_url":     asset.BrowserDownloadURL,
+			"checksums_url":    checksumsAsset.BrowserDownloadURL,
+			"release_url":      info.ReleaseURL,
+			"platform":         runtime.GOOS + "/" + runtime.GOARCH,
+			"deferred_replace": runtime.GOOS == "windows",
+		}
+		if jsonOut {
+			return writeJSON(stdout, envelope{OK: true, Command: "upgrade", Data: plan})
+		}
+		fmt.Fprintf(stdout, "Dry run: would upgrade %s -> %s using %s (install: %s)\n", current, release.TagName, asset.Name, installMethod)
+		return 0
+	}
+
+	if !jsonOut {
+		fmt.Fprintf(stdout, "Downloading %s (%s -> %s)...\n", asset.Name, current, release.TagName)
 	}
 
 	var progressWriter io.Writer

@@ -3,10 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand"
 	"net"
 	"net/http"
 	"net/url"
@@ -496,11 +497,22 @@ func runOpenAPILogin(args []string, jsonOut bool, stdout io.Writer, stderr io.Wr
 	}
 }
 
+func newOAuthState() string {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err == nil {
+		return "dida-" + hex.EncodeToString(buf[:])
+	}
+	return fmt.Sprintf("dida-%d", time.Now().UnixNano())
+}
+
 func validateOpenAPICallback(expectedState string, code string, gotState string) error {
 	if code == "" {
 		return fmt.Errorf("oauth callback did not include code")
 	}
-	if expectedState != "" && gotState != expectedState {
+	if strings.TrimSpace(expectedState) == "" {
+		return fmt.Errorf("oauth expected state must not be empty")
+	}
+	if gotState != expectedState {
 		return fmt.Errorf("oauth callback state mismatch")
 	}
 	return nil
@@ -508,6 +520,12 @@ func validateOpenAPICallback(expectedState string, code string, gotState string)
 
 func normalizeOpenAPICallback(redirectURI string, host string, port int) (string, string, int, error) {
 	if strings.TrimSpace(redirectURI) == "" {
+		if !isLoopbackHost(host) {
+			return "", "", 0, fmt.Errorf("--host must be localhost or a loopback IP")
+		}
+		if port <= 0 || port > 65535 {
+			return "", "", 0, fmt.Errorf("--port must be between 1 and 65535")
+		}
 		return fmt.Sprintf("http://%s:%d/callback", host, port), host, port, nil
 	}
 	parsed, err := url.Parse(redirectURI)
@@ -530,8 +548,8 @@ func normalizeOpenAPICallback(redirectURI string, host string, port int) (string
 	portValue := 80
 	if parsed.Port() != "" {
 		parsedPort, err := parseIntStrict(parsed.Port())
-		if err != nil || parsedPort <= 0 {
-			return "", "", 0, fmt.Errorf("--redirect-uri port must be a positive integer")
+		if err != nil || parsedPort <= 0 || parsedPort > 65535 {
+			return "", "", 0, fmt.Errorf("--redirect-uri port must be between 1 and 65535")
 		}
 		portValue = parsedPort
 	}
@@ -616,8 +634,12 @@ func runOpenAPIListenCallback(args []string, jsonOut bool, stdout io.Writer, std
 		}
 		writeOpenAPICallbackPage(w, "Callback received", "The OAuth callback reached DidaCLI. Return to the terminal window to continue.")
 	})
-	server := &http.Server{Addr: fmt.Sprintf("%s:%d", host, port), Handler: mux}
-	go func() { _ = server.ListenAndServe() }()
+	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, port))
+	if err != nil {
+		return failTyped("openapi listen-callback", "network", fmt.Sprintf("listen callback on %s:%d: %v", host, port, err), "choose a free port with --port", jsonOut, stdout, stderr)
+	}
+	server := &http.Server{Handler: mux}
+	go func() { _ = server.Serve(listener) }()
 	select {
 	case values := <-codeCh:
 		_ = server.Close()
@@ -1221,7 +1243,7 @@ func parseOpenAPIProjectDeleteFlags(args []string) (string, bool, bool, error) {
 func parseOpenAPIAuthURLFlags(args []string) (string, string, string, error) {
 	redirectURI := defaultOpenAPIRedirectURI()
 	scope := openapi.DefaultScopes
-	state := fmt.Sprintf("dida-%d-%d", time.Now().Unix(), rand.Intn(100000))
+	state := newOAuthState()
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--redirect-uri":
@@ -1623,7 +1645,7 @@ func parseOpenAPIListenFlags(args []string) (string, int, error) {
 func parseOpenAPILoginFlags(args []string) (string, string, string, string, int, time.Duration, bool, error) {
 	redirectURI := ""
 	scope := openapi.DefaultScopes
-	state := fmt.Sprintf("dida-%d-%d", time.Now().Unix(), rand.Intn(100000))
+	state := newOAuthState()
 	host := defaultOpenAPICallbackHost
 	port := defaultOpenAPICallbackPort
 	timeout := 10 * time.Minute
@@ -1788,12 +1810,19 @@ func writeOpenAPICallbackPage(w http.ResponseWriter, title string, message strin
 }
 
 func openBrowserURL(target string) error {
+	parsed, err := url.Parse(target)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("refusing to open non-http(s) URL")
+	}
 	switch runtime.GOOS {
 	case "windows":
+		// Use rundll32 url.dll,FileProtocolHandler first because it passes the URL
+		// directly as an argv element without shell metacharacter (&, |, ;) parsing.
+		// Fallback to PowerShell with single-quoted literal escaping.
+		psEscaped := strings.ReplaceAll(target, "'", "''")
 		commands := []*exec.Cmd{
-			exec.Command("powershell", "-NoProfile", "-Command", "Start-Process", target),
 			exec.Command("rundll32", "url.dll,FileProtocolHandler", target),
-			exec.Command("cmd", "/c", "start", "", "\""+target+"\""),
+			exec.Command("powershell", "-NoProfile", "-Command", fmt.Sprintf("Start-Process -FilePath '%s'", psEscaped)),
 		}
 		var errs []string
 		for _, cmd := range commands {

@@ -17,7 +17,14 @@ func executeMutation(fn func(context.Context, *webapi.Client) (map[string]any, e
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return fn(ctx, webapi.NewClient(token.Token))
+	result, err := fn(ctx, webapi.NewClient(token.Token))
+	if err != nil {
+		return nil, err
+	}
+	if id2err := extractBatchTaskErrors(result); len(id2err) > 0 {
+		return result, fmt.Errorf("web api batch mutation rejected by server: %v", id2err)
+	}
+	return result, nil
 }
 
 func executeRead(fn func(context.Context, *webapi.Client) (any, error)) (any, error) {

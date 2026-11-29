@@ -99,7 +99,11 @@ func (c *Client) CompletedTasks(ctx context.Context, from string, to string, lim
 func (c *Client) ClosedItems(ctx context.Context, projectIDs []string, statuses []int, from string, to string, completedUserID string) ([]map[string]any, error) {
 	project := "all"
 	if len(projectIDs) > 0 {
-		project = strings.Join(projectIDs, ",")
+		escaped := make([]string, 0, len(projectIDs))
+		for _, id := range projectIDs {
+			escaped = append(escaped, url.PathEscape(id))
+		}
+		project = strings.Join(escaped, ",")
 	}
 	values := url.Values{}
 	values.Set("from", from)

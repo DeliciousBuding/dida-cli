@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const DefaultBaseURL = "https://api.dida365.com/api/v2"
@@ -27,6 +30,9 @@ type Client struct {
 	UserAgent        string
 	DeviceID         string
 	MaxResponseBytes int64
+
+	deviceHeaderOnce sync.Once
+	cachedDeviceHdr  string
 }
 
 type APIError struct {
@@ -58,14 +64,36 @@ func NewClient(token string) *Client {
 		baseURLV1 = DefaultBaseURLV1
 	}
 	return &Client{
-		BaseURL:          baseURL,
-		BaseURLV1:        baseURLV1,
-		HTTPClient:       &http.Client{Timeout: 30 * time.Second},
+		BaseURL:   baseURL,
+		BaseURLV1: baseURLV1,
+		HTTPClient: &http.Client{
+			Timeout:       30 * time.Second,
+			CheckRedirect: blockSensitiveRedirect,
+		},
 		Token:            token,
 		UserAgent:        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:95.0) Gecko/20100101 Firefox/95.0",
 		DeviceID:         randomDeviceID(),
 		MaxResponseBytes: DefaultMaxResponseBytes,
 	}
+}
+
+// blockSensitiveRedirect strips Cookie and Authorization headers if a redirect
+// crosses origins or downgrades HTTPS -> HTTP so credentials never leak.
+func blockSensitiveRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("stopped after 10 redirects")
+	}
+	if len(via) > 0 {
+		prev := via[len(via)-1].URL
+		if prev.Scheme == "https" && req.URL.Scheme != "https" {
+			req.Header.Del("Cookie")
+			req.Header.Del("Authorization")
+		} else if !strings.EqualFold(prev.Host, req.URL.Host) {
+			req.Header.Del("Cookie")
+			req.Header.Del("Authorization")
+		}
+	}
+	return nil
 }
 
 func (c *Client) Do(ctx context.Context, method string, path string, body any, out any) error {
@@ -146,19 +174,22 @@ func (c *Client) doAtBaseURL(ctx context.Context, baseURL string, method string,
 }
 
 func (c *Client) deviceHeader() string {
-	device := map[string]any{
-		"platform":  "web",
-		"os":        "OS X",
-		"device":    "Firefox 95.0",
-		"name":      "DidaCLI",
-		"version":   4531,
-		"id":        c.DeviceID,
-		"channel":   "website",
-		"campaign":  "",
-		"websocket": "",
-	}
-	payload, _ := json.Marshal(device)
-	return string(payload)
+	c.deviceHeaderOnce.Do(func() {
+		device := map[string]any{
+			"platform":  "web",
+			"os":        "OS X",
+			"device":    "Firefox 95.0",
+			"name":      "DidaCLI",
+			"version":   4531,
+			"id":        c.DeviceID,
+			"channel":   "website",
+			"campaign":  "",
+			"websocket": "",
+		}
+		payload, _ := json.Marshal(device)
+		c.cachedDeviceHdr = string(payload)
+	})
+	return c.cachedDeviceHdr
 }
 
 func randomDeviceID() string {
@@ -173,12 +204,25 @@ func (c *Client) redactForError(value string) string {
 	value = strings.TrimSpace(value)
 	if c != nil && strings.TrimSpace(c.Token) != "" {
 		value = strings.ReplaceAll(value, c.Token, "[REDACTED]")
+		if escaped := url.QueryEscape(c.Token); escaped != c.Token {
+			value = strings.ReplaceAll(value, escaped, "[REDACTED]")
+		}
 	}
 	value = redactSensitivePatterns(value)
 	if len(value) > 500 {
-		value = value[:500] + "..."
+		value = truncateUTF8(value, 500) + "..."
 	}
 	return value
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
 }
 
 var redactPatterns = []*regexp.Regexp{

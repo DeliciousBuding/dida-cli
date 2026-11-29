@@ -82,6 +82,12 @@ jobs:
       - name: Validate packaging templates
         run: bash scripts/validate-packaging.sh --metadata-only
 
+      - name: Validate website homepage
+        run: bash scripts/validate-website.sh
+
+      - name: Validate repository governance
+        run: bash scripts/validate-repo-governance.sh
+
       - name: Validate agent plugin manifests
         run: python3 scripts/validate-agent-plugins.py
 
@@ -321,6 +327,49 @@ jobs:
           bash scripts/update-packaging-templates.sh --version "${GITHUB_REF_NAME}"
           bash scripts/validate-packaging.sh --version "${GITHUB_REF_NAME}"
           bash scripts/export-package-manager-repos.sh
+
+      - name: Sync Homebrew tap and Scoop bucket repos (when configured)
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_root="$(pwd)"
+          sync_repo() {
+            local token="$1"
+            local repo="$2"
+            local src="$3"
+            local label="$4"
+            if [[ -z "$token" ]]; then
+              echo "Skipping ${label} sync (secret not configured)"
+              return 0
+            fi
+            local abs_src="${repo_root}/${src}"
+            local work
+            work="$(mktemp -d)"
+            (
+              trap 'rm -rf "$work"' EXIT
+              local auth_header
+              auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')"
+              git -c "http.https://github.com/.extraHeader=${auth_header}" clone --depth 1 "https://github.com/${repo}.git" "$work"
+              find "$work" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+              cp -R "$abs_src"/. "$work"/
+              cd "$work"
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add -A
+              if git diff --cached --quiet; then
+                echo "${label} (${repo}) already up to date for ${GITHUB_REF_NAME}"
+              else
+                git commit -m "chore: update dida to ${GITHUB_REF_NAME}"
+                git -c "http.https://github.com/.extraHeader=${auth_header}" push origin HEAD
+                echo "Synced ${label} (${repo}) to ${GITHUB_REF_NAME}"
+              fi
+            )
+          }
+          sync_repo "${HOMEBREW_TAP_TOKEN:-}" "DeliciousBuding/homebrew-dida" "dist/package-manager-repos/homebrew-tap" "Homebrew tap"
+          sync_repo "${SCOOP_BUCKET_TOKEN:-}" "DeliciousBuding/scoop-bucket" "dist/package-manager-repos/scoop-bucket" "Scoop bucket"
 
       - name: Upload package-manager repo export
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

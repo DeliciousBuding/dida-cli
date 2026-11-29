@@ -74,7 +74,8 @@ func (s *Store) Save() error {
 	if s.Channels == nil {
 		s.Channels = map[string]ChannelIdentity{}
 	}
-	dir := filepath.Dir(Path())
+	target := Path()
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
@@ -82,7 +83,34 @@ func (s *Store) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(Path(), append(payload, '\n'), 0o600)
+	payload = append(payload, '\n')
+	tmp, err := os.CreateTemp(dir, ".dida-identity-*")
+	if err != nil {
+		return fmt.Errorf("create temp identity file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (s *Store) Put(id ChannelIdentity) {

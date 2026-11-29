@@ -626,7 +626,8 @@ func normalizeWebReminderObjects(raw []any, regenerateIDs bool) []any {
 			for k, v := range typed {
 				copied[k] = v
 			}
-			if regenerateIDs || strings.TrimSpace(fmt.Sprint(copied["id"])) == "" {
+			idStr, _ := copied["id"].(string)
+			if regenerateIDs || strings.TrimSpace(idStr) == "" {
 				copied["id"] = webapi.NewTaskID()
 			}
 			out = append(out, copied)
