@@ -44,8 +44,10 @@ func TestInvariantsSafetyFlagsNeverSwallowed(t *testing.T) {
 			parse: func(a []string) error { _, err := parseTaskUpdateFlags(a); return err },
 		},
 		{
-			name:  "task update --occurrence",
-			build: func(f string) []string { return []string{"t1", "--project", "p1", "--occurrence", f, "--start", "2026-12-08"} },
+			name: "task update --occurrence",
+			build: func(f string) []string {
+				return []string{"t1", "--project", "p1", "--occurrence", f, "--start", "2026-12-08"}
+			},
 			parse: func(a []string) error { _, err := parseTaskUpdateFlags(a); return err },
 		},
 		{
@@ -89,8 +91,10 @@ func TestInvariantsSafetyFlagsNeverSwallowed(t *testing.T) {
 			parse: func(a []string) error { _, err := parseCommentWriteFlags(a, "comment create", false); return err },
 		},
 		{
-			name:  "comment create --file",
-			build: func(f string) []string { return []string{"--project", "p1", "--task", "t1", "--text", "ok", "--file", f} },
+			name: "comment create --file",
+			build: func(f string) []string {
+				return []string{"--project", "p1", "--task", "t1", "--text", "ok", "--file", f}
+			},
 			parse: func(a []string) error { _, err := parseCommentWriteFlags(a, "comment create", false); return err },
 		},
 		{
