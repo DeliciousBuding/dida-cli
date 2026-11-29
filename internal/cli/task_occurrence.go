@@ -141,6 +141,7 @@ func runTaskUpdateSingleOccurrence(opts taskUpdateOptions, jsonOut bool, stdout 
 		if idErr := extractBatchTaskErrors(result); len(idErr) > 0 {
 			return failTyped("task update", "api", fmt.Sprintf("webapi batch/task reported item errors: %v", idErr), "", jsonOut, stdout, stderr)
 		}
+		invalidateSyncCache()
 		data := map[string]any{
 			"taskId":          plan.SeriesTaskID,
 			"projectId":       plan.ProjectID,
@@ -504,6 +505,7 @@ func executeSingleOccurrenceWithReminders(webClient *webapi.Client, webToken str
 	if idErr := extractBatchTaskErrors(webResult); len(idErr) > 0 {
 		return failTyped("task update", "api", fmt.Sprintf("webapi batch/task reported item errors: %v", idErr), "", jsonOut, stdout, stderr)
 	}
+	invalidateSyncCache()
 
 	oaResult, oaErr := oaClient.UpdateTask(ctx, plan.ExceptionTaskID, openPayload)
 

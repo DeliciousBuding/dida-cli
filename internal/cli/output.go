@@ -45,7 +45,9 @@ func failTypedDetails(command string, errType string, message string, hint strin
 func writeJSON(w io.Writer, value any) int {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
+	if os.Getenv("DIDA_JSON_COMPACT") != "1" {
+		enc.SetIndent("", "  ")
+	}
 	if err := enc.Encode(value); err != nil {
 		return 1
 	}

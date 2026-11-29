@@ -940,7 +940,7 @@ func runOpenAPIFocus(args []string, jsonOut bool, stdout io.Writer, stderr io.Wr
 	if err := validateOpenAPIFocusArgs(args); err != nil {
 		return failTyped("openapi focus "+args[0], "validation", err.Error(), "run: dida openapi --help", jsonOut, stdout, stderr)
 	}
-	if args[0] == "delete" && openAPIHasFlag(args[1:], "--dry-run") {
+	if args[0] == "delete" && hasFlag(args[1:], "--dry-run") {
 		focusID, focusType, _, _, err := parseOpenAPIFocusDeleteFlags(args[1:])
 		if err != nil {
 			return failTyped("openapi focus delete", "validation", err.Error(), "run: dida openapi --help", jsonOut, stdout, stderr)
@@ -1116,7 +1116,7 @@ func validateOpenAPIHabitArgs(args []string) error {
 }
 
 func runOpenAPITaskDryRun(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) (bool, int) {
-	if !openAPIHasFlag(args[1:], "--dry-run") {
+	if !hasFlag(args[1:], "--dry-run") {
 		return false, 0
 	}
 	switch args[0] {
@@ -1159,7 +1159,7 @@ func runOpenAPITaskDryRun(args []string, jsonOut bool, stdout io.Writer, stderr 
 }
 
 func runOpenAPIProjectDryRun(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) (bool, int) {
-	if !openAPIHasFlag(args[1:], "--dry-run") {
+	if !hasFlag(args[1:], "--dry-run") {
 		return false, 0
 	}
 	switch args[0] {
@@ -1187,7 +1187,7 @@ func runOpenAPIProjectDryRun(args []string, jsonOut bool, stdout io.Writer, stde
 }
 
 func runOpenAPIHabitDryRun(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) (bool, int) {
-	if !openAPIHasFlag(args[1:], "--dry-run") {
+	if !hasFlag(args[1:], "--dry-run") {
 		return false, 0
 	}
 	switch args[0] {
@@ -1440,7 +1440,7 @@ func parseOpenAPIFocusDeleteFlags(args []string) (string, string, bool, bool, er
 	if err != nil {
 		return "", "", false, false, err
 	}
-	return focusID, focusType, openAPIHasFlag(args, "--dry-run"), openAPIHasFlag(args, "--yes"), nil
+	return focusID, focusType, hasFlag(args, "--dry-run"), hasFlag(args, "--yes"), nil
 }
 
 func parseOpenAPISingleID(args []string, name string) (string, error) {
@@ -1508,30 +1508,12 @@ func parseOpenAPIHabitCheckinsFlags(args []string) (string, string, string, erro
 func argsWithoutBooleans(args []string, names ...string) []string {
 	out := make([]string, 0, len(args))
 	for _, arg := range args {
-		if containsString(names, arg) {
+		if hasFlag(names, arg) {
 			continue
 		}
 		out = append(out, arg)
 	}
 	return out
-}
-
-func containsString(values []string, value string) bool {
-	for _, item := range values {
-		if item == value {
-			return true
-		}
-	}
-	return false
-}
-
-func openAPIHasFlag(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
 }
 
 func parseOpenAPIJSONReadFlags(args []string) (map[string]any, error) {

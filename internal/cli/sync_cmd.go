@@ -28,7 +28,7 @@ func runSync(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) in
 	if args[0] != "all" {
 		return fail("sync", fmt.Sprintf("unknown sync command %q", args[0]), jsonOut, stdout, stderr)
 	}
-	payload, err := loadFullSyncPayload()
+	payload, err := loadFreshSyncPayload()
 	if err != nil {
 		return fail("sync all", err.Error(), jsonOut, stdout, stderr)
 	}
@@ -134,14 +134,44 @@ func loadSyncView() (model.SyncView, error) {
 	return model.BuildSyncView(payload.InboxID, payload.Projects, payload.Tasks, payload.ProjectGroups, payload.Tags, payload.Filters, time.Now()), nil
 }
 
+// loadFullSyncPayload returns the account sync payload, using the short-TTL
+// credential-fingerprinted local snapshot cache when fresh and warming it on
+// miss. Commands that must bypass the cache (sync all, doctor --verify,
+// single-occurrence updates) call loadFreshSyncPayload or client.FullSync directly.
 func loadFullSyncPayload() (webapi.SyncPayload, error) {
-	result, err := executeRead(func(ctx context.Context, client *webapi.Client) (any, error) {
-		return client.FullSync(ctx)
+	return loadSyncPayloadWithCache(true)
+}
+
+func loadFreshSyncPayload() (webapi.SyncPayload, error) {
+	return loadSyncPayloadWithCache(false)
+}
+
+func loadSyncPayloadWithCache(allowCache bool) (webapi.SyncPayload, error) {
+	var out webapi.SyncPayload
+	_, err := executeRead(func(ctx context.Context, client *webapi.Client) (any, error) {
+		credFP, baseURL := syncCacheKey(client)
+		ttl := syncCacheTTL()
+		now := time.Now()
+		if allowCache && ttl > 0 {
+			if cached, ok := loadCachedSyncPayload(credFP, baseURL, ttl, now); ok {
+				out = cached
+				return cached, nil
+			}
+		}
+		payload, err := client.FullSync(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out = syncPayloadValue(payload)
+		if ttl > 0 {
+			saveCachedSyncPayload(credFP, baseURL, out, now)
+		}
+		return out, nil
 	})
 	if err != nil {
 		return webapi.SyncPayload{}, err
 	}
-	return syncPayloadValue(result), nil
+	return out, nil
 }
 
 func syncPayloadValue(value any) webapi.SyncPayload {

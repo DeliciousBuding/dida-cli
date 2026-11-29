@@ -157,6 +157,7 @@ func runAuthLogout(args []string, jsonOut bool, stdout io.Writer, stderr io.Writ
 	if err := auth.ClearCookieToken(); err != nil {
 		return failTyped("auth logout", "auth", err.Error(), "", jsonOut, stdout, stderr)
 	}
+	invalidateSyncCache()
 	data := map[string]any{"cookie_cleared": true, "path": auth.CookiePath()}
 	if jsonOut {
 		return writeJSON(stdout, envelope{OK: true, Command: "auth logout", Data: data})
@@ -181,6 +182,7 @@ func runAuthCookie(args []string, jsonOut bool, stdout io.Writer, stderr io.Writ
 	if err != nil {
 		return fail("auth cookie set", err.Error(), jsonOut, stdout, stderr)
 	}
+	invalidateSyncCache()
 	data := map[string]any{
 		"path":          auth.CookiePath(),
 		"saved_at":      time.UnixMilli(item.SavedAt).Format(time.RFC3339),
