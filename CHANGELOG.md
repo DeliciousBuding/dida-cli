@@ -22,6 +22,11 @@ Version numbers follow [Semantic Versioning](https://semver.org/).
 - Property-based and invariant regression test suites covering RRULE temporal
   algebra, CLI flag-swallowing across all write parsers, semver ordering,
   normalization idempotency, and security counterexamples.
+- Short-TTL local sync snapshot cache (`DIDA_SYNC_CACHE_TTL`, default `10s`,
+  credential-fingerprinted, atomic `0600` persistence, immediately invalidated
+  on writes/auth changes and bypassed by `sync all`, `doctor --verify`, and
+  `--occurrence`) plus `DIDA_JSON_COMPACT=1` minified JSON output for lower
+  agent token overhead.
 
 ### Fixed
 - Safety flags (`--dry-run`, `--yes`, `--json`, `--help`) are no longer

@@ -24,6 +24,7 @@ func executeMutation(fn func(context.Context, *webapi.Client) (map[string]any, e
 	if id2err := extractBatchTaskErrors(result); len(id2err) > 0 {
 		return result, fmt.Errorf("web api batch mutation rejected by server: %v", id2err)
 	}
+	invalidateSyncCache()
 	return result, nil
 }
 

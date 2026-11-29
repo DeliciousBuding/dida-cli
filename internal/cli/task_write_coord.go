@@ -196,6 +196,7 @@ func writeTaskWithOptionalReminders(
 	if idErr := extractBatchTaskErrors(webResult); len(idErr) > 0 {
 		return failTyped(command, "api", fmt.Sprintf("webapi batch/task reported item errors: %v", idErr), "", jsonOut, stdout, stderr)
 	}
+	invalidateSyncCache()
 
 	oaResult, oaErr := oaClient.UpdateTask(ctx, task.ID, openPayload)
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/DeliciousBuding/dida-cli/internal/auth"
@@ -56,25 +57,47 @@ func runDoctor(args []string, version string, jsonOut bool, stdout io.Writer, st
 		"network_check":  "not_run",
 		"upgrade_check":  "not_run",
 	}
+	var (
+		wg           sync.WaitGroup
+		upgradeCheck map[string]any
+		verifyResult map[string]any
+		refreshed    map[string]any
+		refreshErr   error
+	)
 	if checkUpgrade {
-		data["upgrade_check"] = doctorUpgradeCheck(version)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			upgradeCheck = doctorUpgradeCheck(version)
+		}()
 	}
 	if verify {
-		verifyResult := verifyCookieAuth()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			verifyResult = verifyCookieAuth()
+			if verifyResult["ok"] == true {
+				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				refreshed, refreshErr = verifyAccountIdentities(ctx)
+				cancel()
+			}
+		}()
+	}
+	wg.Wait()
+
+	if checkUpgrade {
+		data["upgrade_check"] = upgradeCheck
+	}
+	if verify {
 		data["network_check"] = map[string]any{
 			"channel": "webapi",
 			"status":  doctorNetworkStatus(verifyResult),
 			"result":  verifyResult,
 		}
-		// Best-effort identity refresh when cookie works.
-		if verifyResult["ok"] == true {
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-			if refreshed, err := verifyAccountIdentities(ctx); err == nil {
-				data["identities"] = refreshed["identities"]
-				data["identity_match"] = refreshed["identity_match"]
-				data["match_reason"] = refreshed["match_reason"]
-			}
-			cancel()
+		if verifyResult["ok"] == true && refreshErr == nil && refreshed != nil {
+			data["identities"] = refreshed["identities"]
+			data["identity_match"] = refreshed["identity_match"]
+			data["match_reason"] = refreshed["match_reason"]
 		}
 		if verifyResult["ok"] != true {
 			if jsonOut {

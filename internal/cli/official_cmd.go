@@ -871,7 +871,7 @@ func parseOfficialTaskFilterFlags(args []string) (map[string]any, error) {
 }
 
 func runOfficialTaskDryRun(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) (bool, int) {
-	if len(args) == 0 || !officialHasFlag(args[1:], "--dry-run") {
+	if len(args) == 0 || !hasFlag(args[1:], "--dry-run") {
 		return false, 0
 	}
 	switch args[0] {
@@ -968,15 +968,6 @@ func parseOfficialTaskCompleteProjectFlags(args []string) (map[string]any, bool,
 		return nil, false, fmt.Errorf("missing at least one --task")
 	}
 	return map[string]any{"project_id": projectID, "task_ids": taskIDs}, dryRun, nil
-}
-
-func officialHasFlag(args []string, flag string) bool {
-	for _, arg := range args {
-		if arg == flag {
-			return true
-		}
-	}
-	return false
 }
 
 func parseOfficialIntCSV(value string) ([]int, error) {
@@ -1239,7 +1230,7 @@ func parseHabitCheckinWriteArgs(args []string) (map[string]any, bool, error) {
 }
 
 func runOfficialHabitDryRun(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) (bool, int) {
-	if len(args) == 0 || !officialHasFlag(args[1:], "--dry-run") {
+	if len(args) == 0 || !hasFlag(args[1:], "--dry-run") {
 		return false, 0
 	}
 	switch args[0] {
@@ -1465,7 +1456,7 @@ func parseOfficialFocusIDTypeArgs(args []string) (map[string]any, error) {
 }
 
 func runOfficialFocusDryRun(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) (bool, int) {
-	if len(args) == 0 || !officialHasFlag(args[1:], "--dry-run") {
+	if len(args) == 0 || !hasFlag(args[1:], "--dry-run") {
 		return false, 0
 	}
 	if args[0] != "delete" {

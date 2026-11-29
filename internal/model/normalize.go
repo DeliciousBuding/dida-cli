@@ -333,18 +333,19 @@ func InferColumns(projectID string, tasks []Task) []Column {
 	return out
 }
 
+var didaTimeLayouts = []string{
+	"2006-01-02T15:04:05.000-0700",
+	time.RFC3339Nano,
+	time.RFC3339,
+	"2006-01-02",
+}
+
 func ParseDidaTime(value string) (time.Time, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return time.Time{}, false
 	}
-	layouts := []string{
-		"2006-01-02T15:04:05.000-0700",
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02",
-	}
-	for _, layout := range layouts {
+	for _, layout := range didaTimeLayouts {
 		if t, err := time.Parse(layout, value); err == nil {
 			return t, true
 		}
