@@ -7,26 +7,31 @@ Version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.2.11] - 2026-11-29
+
 ### Added
 - `dida task update --occurrence <time> --start <time> [--due <time>]` to
   reschedule a single occurrence ("only this cycle") of a recurring task via
   an atomic `POST /batch/task` (`update` series via `exDate` or head advance
   + `add` detached instance linked via `repeatTaskId`), failing closed without
-  ever falling back to a whole-series update (`#35`).
+  ever falling back to a whole-series update (`#35`, `#36`).
 - `dida upgrade --dry-run` and `dida upgrade --version vX.Y.Z` for safe update
   previews and pinned upgrades/rollbacks, plus `checksums.txt` fallback when
   the GitHub REST API is rate-limited and `DIDA_DOWNLOAD_BASE` mirror support
-  across `dida upgrade`, `install.sh`, `install.ps1`, and `npm/scripts/install.js`.
+  across `dida upgrade`, `install.sh`, `install.ps1`, and `npm/scripts/install.js` (`#37`).
 - Optional automated Homebrew tap and Scoop bucket sync in the release workflow
-  when `HOMEBREW_TAP_TOKEN` or `SCOOP_BUCKET_TOKEN` secrets are configured.
+  when `HOMEBREW_TAP_TOKEN` or `SCOOP_BUCKET_TOKEN` secrets are configured (`#37`).
 - Property-based and invariant regression test suites covering RRULE temporal
   algebra, CLI flag-swallowing across all write parsers, semver ordering,
-  normalization idempotency, and security counterexamples.
+  normalization idempotency, security counterexamples, and cross-package guard
+  tests (`rootCommands` parity, zero external Go deps, channel isolation) (`#37`, `#39`).
 - Short-TTL local sync snapshot cache (`DIDA_SYNC_CACHE_TTL`, default `10s`,
   credential-fingerprinted, atomic `0600` persistence, immediately invalidated
   on writes/auth changes and bypassed by `sync all`, `doctor --verify`, and
   `--occurrence`) plus `DIDA_JSON_COMPACT=1` minified JSON output for lower
-  agent token overhead.
+  agent token overhead (`#38`).
+- Official MCP `tools/list` catalog cache honoring server-reported `_meta.ttlMs`
+  (`DIDA_MCP_TOOLS_CACHE=0` disables), isolated by credential fingerprint and URL (`#39`).
 
 ### Fixed
 - Safety flags (`--dry-run`, `--yes`, `--json`, `--help`) are no longer
@@ -399,7 +404,8 @@ Initial release.
 - Install scripts for macOS, Linux, and Windows
 - MIT License
 
-[Unreleased]: https://github.com/DeliciousBuding/dida-cli/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/DeliciousBuding/dida-cli/compare/v0.2.11...HEAD
+[v0.2.11]: https://github.com/DeliciousBuding/dida-cli/compare/v0.2.10...v0.2.11
 [v0.2.10]: https://github.com/DeliciousBuding/dida-cli/compare/v0.2.9...v0.2.10
 [v0.2.9]: https://github.com/DeliciousBuding/dida-cli/compare/v0.2.8...v0.2.9
 [v0.2.8]: https://github.com/DeliciousBuding/dida-cli/compare/v0.2.7...v0.2.8

@@ -22,39 +22,42 @@ The end state is not "one giant code dump". The end state is:
 - strong docs
 - repeatable verification
 
-## Current Baseline (as of v0.2.10)
+## Current Baseline (as of v0.2.11)
 
-Latest release: `v0.2.10` (2026-10-23).
+Latest release: `v0.2.11` (2026-11-29).
 
 ### Three Channels — All Functional
 
 | Channel | Auth | Status |
 |---|---|---|
-| Web API | Browser cookie `t` | Primary, widest coverage (including recurring single-occurrence `--occurrence` rescheduling on `main`) |
-| Official MCP | `DIDA365_TOKEN=dp_...` | Focused wrappers + guarded generic call over MCP `2026-07-28`; live catalog is 59 tools |
+| Web API | Browser cookie `t` | Primary, widest coverage (including recurring single-occurrence `--occurrence` rescheduling) |
+| Official MCP | `DIDA365_TOKEN=dp_...` | Focused wrappers + guarded generic call over MCP `2026-07-28`; live catalog is 59 tools (TTL-cached locally) |
 | Official OpenAPI | Personal API token or OAuth access token | First-class project/task/focus/habit + generic constrained `call` for newer resources |
 
 ### Distribution
 
 - GitHub Releases: 6-platform binary archives + checksums.txt + package-manager repo export artifact
-- `install.sh` / `install.ps1`: smoke-tested on Linux/macOS/Windows
+- `install.sh` / `install.ps1`: smoke-tested on Linux/macOS/Windows, with `DIDA_DOWNLOAD_BASE` mirror support
 - npm: `@delicious233/dida-cli` with postinstall binary download
-- `dida upgrade`: self-update with SHA-256 verification (new in v0.2.1)
-- CI: tag-triggered release, provenance, release gates, and npm auto-publish
+- `dida upgrade`: self-update with SHA-256 verification, `--dry-run`, `--version`, `checksums.txt` fallback, and `DIDA_DOWNLOAD_BASE` mirror support
+- CI: tag-triggered release, provenance, release gates, npm auto-publish with visibility check, and optional Homebrew/Scoop repo sync
 
 ### Engineering Quality
 
 - Test coverage: webapi 84%, officialmcp 85%, openapi 83%, model 91%, config 83%
 - CLI package coverage: 61.3% after local command coverage tests
-- All HTTP clients have explicit timeouts (30-60s) and response size limits
+- Property-based, invariant, and cross-package guard tests (zero external Go deps, channel isolation, command parity)
+- All HTTP clients have explicit timeouts (30-60s), response limits, and cross-host/downgrade redirect credential stripping
 - Error messages redact tokens and sensitive patterns
 - Upgrade enforces checksum verification (fails if checksums.txt missing)
 
-### Unreleased (post-v0.2.10)
+### Shipped in v0.2.11
 
-- Single-occurrence ("only this cycle") recurring task rescheduling via `dida task update --occurrence <time> --start ... [--due ...]` (Issue `#35`): pure-stdlib RRULE occurrence matching/advancement + atomic `POST /batch/task` (`update` series via `exDate`/head advance + `add` detached `repeatTaskId` instance), fail-closed with zero whole-series fallback.
-- CLI write safety and ergonomics hardening: prevent `--dry-run`/`--yes`/`--json` from being swallowed as option values, validate explicit `--timezone` strictly and omit implicit `timeZone` on `task update`, bind multi-channel reminder identity verification to active credential fingerprints (including `DIDA365_OPENAPI_TOKEN`), and omit `remindersApplied` on partial OpenAPI failure.
-- CI Go toolchain bumped to `1.26.11` (`GO-2026-6859`) and npm release visibility verification added.
+- Single-occurrence ("only this cycle") recurring task rescheduling via `dida task update --occurrence <time> --start ... [--due ...]` (`#35`, `#36`)
+- Security & CLI invariant hardening (`#37`): atomic token/identity writes, strict `dida365.com` cookie capture, `crypto/rand` OAuth `state` + loopback/shell-safe browser launch, 16 MiB SSE buffer, non-object `--args-json` guard, `raw get` traversal guard, global `id2error` detection, flag-swallowing prevention, and property/invariant tests
+- Self-upgrade & distribution hardening (`#37`): `dida upgrade --dry-run` / `--version` / `checksums.txt` fallback / `install_method` / `DIDA_DOWNLOAD_BASE` parity across all installers + optional Homebrew/Scoop auto-sync in `release.yml`
+- Performance & caching (`#38`, `#39`): short-TTL local sync snapshot cache (`DIDA_SYNC_CACHE_TTL`), Official MCP `tools/list` server-`ttlMs` cache, parallelized `account verify` and `doctor --verify --check-upgrade`, `DIDA_JSON_COMPACT=1` output, and cross-package guard tests
+- CI Go toolchain bumped to `1.26.11` (`GO-2026-6859`) and npm release visibility verification added
 
 ### Shipped in v0.2.10
 
