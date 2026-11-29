@@ -68,10 +68,10 @@ func runQuadrantList(only string, jsonOut bool, stdout io.Writer, stderr io.Writ
 
 func buildQuadrants(tasks []model.Task) map[string]quadrantBucket {
 	buckets := map[string]quadrantBucket{
-		"Q1": {ID: "Q1", Name: "Do First", Description: "important and urgent"},
-		"Q2": {ID: "Q2", Name: "Schedule", Description: "important and not urgent"},
-		"Q3": {ID: "Q3", Name: "Delegate", Description: "not important and urgent"},
-		"Q4": {ID: "Q4", Name: "Eliminate", Description: "not important and not urgent"},
+		"Q1": {ID: "Q1", Name: "Do First", Description: "important and urgent", Tasks: []model.Task{}},
+		"Q2": {ID: "Q2", Name: "Schedule", Description: "important and not urgent", Tasks: []model.Task{}},
+		"Q3": {ID: "Q3", Name: "Delegate", Description: "not important and urgent", Tasks: []model.Task{}},
+		"Q4": {ID: "Q4", Name: "Eliminate", Description: "not important and not urgent", Tasks: []model.Task{}},
 	}
 	for _, task := range tasks {
 		id := taskQuadrant(task)

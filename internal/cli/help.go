@@ -26,7 +26,7 @@ Commands:
   completed    Read completed task history
   closed       Read closed-history items from the Web API
   trash        Read deleted tasks from trash
-  attachment   Read attachment quota and upload limits
+  attachment   Read attachment quota and download task attachments
   reminder     Read reminder preferences
   share        Read sharing and collaboration metadata
   calendar     Read calendar subscription metadata
@@ -513,15 +513,17 @@ Web API, Official MCP, and Official OpenAPI without mixing auth models.
 func printUpgradeHelp(w io.Writer) {
 	fmt.Fprintln(w, strings.TrimSpace(`
 Usage:
-  dida upgrade [--check] [--json]
+  dida upgrade [--check] [--dry-run] [--version vX.Y.Z] [--json]
 
 Check for new releases and update the DidaCLI binary.
 
-  --check   Only check for updates, do not download or install.
+  --check           Only check for updates, do not download or install.
+  --dry-run         Resolve release asset and checksum URLs without downloading or installing.
+  --version vX.Y.Z  Pin a specific release tag (allows controlled upgrades or rollbacks).
 
-The updater downloads the platform-matched binary from GitHub Releases,
-verifies the SHA-256 checksum, and replaces the current executable.
-Requires write permission to the binary location.
+The updater resolves the latest release from GitHub Releases (falling back to
+checksums.txt if the GitHub API is rate-limited), verifies the SHA-256 checksum,
+and replaces the current executable. Requires write permission to the binary location.
 `))
 }
 

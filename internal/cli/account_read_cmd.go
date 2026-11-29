@@ -59,8 +59,15 @@ func runAttachmentDownload(args []string, jsonOut bool, stdout io.Writer, stderr
 	if err != nil {
 		return failTyped("attachment download", "validation", fmt.Sprintf("resolve output path: %v", err), "", jsonOut, stdout, stderr)
 	}
-	if !opts.Force && fileExists(output) {
-		return failTyped("attachment download", "file_exists", "output file already exists", "pass --force to overwrite it", jsonOut, stdout, stderr)
+	if info, statErr := os.Lstat(output); statErr == nil {
+		if info.IsDir() {
+			return failTyped("attachment download", "validation", "output path is a directory", "pass a file path to --output <file>", jsonOut, stdout, stderr)
+		}
+		if !opts.Force {
+			return failTyped("attachment download", "file_exists", "output file already exists", "pass --force to overwrite it", jsonOut, stdout, stderr)
+		}
+	} else if !os.IsNotExist(statErr) {
+		return failTyped("attachment download", "filesystem", fmt.Sprintf("stat output path: %v", statErr), "", jsonOut, stdout, stderr)
 	}
 	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
 		return failTyped("attachment download", "filesystem", fmt.Sprintf("create output directory: %v", err), "", jsonOut, stdout, stderr)
@@ -119,25 +126,41 @@ func parseAttachmentDownloadFlags(args []string) (attachmentDownloadOptions, err
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s requires a project id", args[i])
 			}
-			opts.ProjectID = args[i+1]
+			v, err := parseIDValue(args, i+1, "project")
+			if err != nil {
+				return opts, err
+			}
+			opts.ProjectID = v
 			i++
 		case "--task", "-t":
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s requires a task id", args[i])
 			}
-			opts.TaskID = args[i+1]
+			v, err := parseIDValue(args, i+1, "task")
+			if err != nil {
+				return opts, err
+			}
+			opts.TaskID = v
 			i++
 		case "--attachment", "-a":
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s requires an attachment id", args[i])
 			}
-			opts.AttachmentID = args[i+1]
+			v, err := parseIDValue(args, i+1, "attachment")
+			if err != nil {
+				return opts, err
+			}
+			opts.AttachmentID = v
 			i++
 		case "--output", "-o":
-			if i+1 >= len(args) {
+			v, err := requireFlagValue(args, i+1, args[i], "a file path")
+			if err != nil {
+				return opts, err
+			}
+			if v == "--force" {
 				return opts, fmt.Errorf("%s requires a file path", args[i])
 			}
-			opts.Output = args[i+1]
+			opts.Output = v
 			i++
 		case "--force":
 			opts.Force = true

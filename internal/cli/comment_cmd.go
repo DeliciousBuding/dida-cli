@@ -162,16 +162,18 @@ func parseCommentWriteFlags(args []string, command string, requireComment bool) 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--title", "--text", "-t":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires text", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "text")
+			if err != nil {
+				return opts, err
 			}
-			opts.Title = args[i+1]
+			opts.Title = v
 			i++
 		case "--file", "--attachment":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a file path", args[i])
+			v, err := requireFlagValue(args, i+1, args[i], "a file path")
+			if err != nil {
+				return opts, err
 			}
-			opts.Files = append(opts.Files, args[i+1])
+			opts.Files = append(opts.Files, v)
 			i++
 		}
 	}
@@ -229,13 +231,13 @@ func parseCommentTargetFlags(args []string, command string, requireComment bool)
 			opts.CommentID = commentID
 			i++
 		case "--title", "--text", "-t":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires text", args[i])
+			if _, err := requireFlagValue(args, i+1, args[i], "text"); err != nil {
+				return opts, err
 			}
 			i++
 		case "--file", "--attachment":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("%s requires a file path", args[i])
+			if _, err := requireFlagValue(args, i+1, args[i], "a file path"); err != nil {
+				return opts, err
 			}
 			i++
 		case "--dry-run":

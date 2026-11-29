@@ -145,6 +145,19 @@ func NewClient(token string) *Client {
 		Token: token,
 		HTTPClient: &http.Client{
 			Timeout: 60 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return fmt.Errorf("stopped after 10 redirects")
+				}
+				if len(via) > 0 {
+					prev := via[len(via)-1].URL
+					if (prev.Scheme == "https" && req.URL.Scheme != "https") || !strings.EqualFold(prev.Host, req.URL.Host) {
+						req.Header.Del("Authorization")
+						req.Header.Del("Cookie")
+					}
+				}
+				return nil
+			},
 		},
 	}
 }
@@ -401,12 +414,22 @@ func (c *Client) post(ctx context.Context, payload map[string]any, options reque
 	return parsed, resp.Header, nil
 }
 
+const maxMCPResponseBytes int64 = 16 << 20
+
 func parseRPCResponse(resp *http.Response) (rpcResponse, error) {
+	limited := io.LimitReader(resp.Body, maxMCPResponseBytes+1)
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
-		return parseSSEResponse(resp.Body)
+		return parseSSEResponse(limited)
+	}
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return rpcResponse{}, fmt.Errorf("read official mcp response: %w", err)
+	}
+	if int64(len(data)) > maxMCPResponseBytes {
+		return rpcResponse{}, fmt.Errorf("official mcp response exceeded %d bytes", maxMCPResponseBytes)
 	}
 	var out rpcResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.Unmarshal(data, &out); err != nil {
 		return rpcResponse{}, fmt.Errorf("decode official mcp response: %w", err)
 	}
 	return out, nil
@@ -414,19 +437,26 @@ func parseRPCResponse(resp *http.Response) (rpcResponse, error) {
 
 func parseSSEResponse(body io.Reader) (rpcResponse, error) {
 	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 0, 64*1024), int(maxMCPResponseBytes))
 	buffer := make([]string, 0, 8)
+	flush := func() (rpcResponse, bool) {
+		if len(buffer) == 0 {
+			return rpcResponse{}, false
+		}
+		payload := strings.Join(buffer, "\n")
+		buffer = buffer[:0]
+		var out rpcResponse
+		if err := json.Unmarshal([]byte(payload), &out); err == nil {
+			return out, true
+		}
+		return rpcResponse{}, false
+	}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
-			if len(buffer) == 0 {
-				continue
-			}
-			payload := strings.Join(buffer, "\n")
-			var out rpcResponse
-			if err := json.Unmarshal([]byte(payload), &out); err == nil {
+			if out, ok := flush(); ok {
 				return out, nil
 			}
-			buffer = buffer[:0]
 			continue
 		}
 		if strings.HasPrefix(line, "data:") {
@@ -435,6 +465,9 @@ func parseSSEResponse(body io.Reader) (rpcResponse, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return rpcResponse{}, fmt.Errorf("read official mcp sse response: %w", err)
+	}
+	if out, ok := flush(); ok {
+		return out, nil
 	}
 	return rpcResponse{}, fmt.Errorf("empty official mcp response")
 }

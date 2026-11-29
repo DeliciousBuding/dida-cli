@@ -24,13 +24,18 @@ import (
 const (
 	defaultRepo             = "DeliciousBuding/dida-cli"
 	githubAPIBase           = "https://api.github.com"
+	githubWebBase           = "https://github.com"
 	metadataDownloadTimeout = 30 * time.Second
 	artifactDownloadTimeout = 120 * time.Second
 	artifactDownloadMax     = 200 << 20
 	artifactDownloadRetries = 2
+	maxRetryAfterDelay      = 15 * time.Second
+	maxMetadataBytes        = 2 << 20
 )
 
 var releasesLatestURL = githubAPIBase + "/repos/" + defaultRepo + "/releases/latest"
+var releasesLatestChecksumsURL = githubWebBase + "/" + defaultRepo + "/releases/latest/download/checksums.txt"
+var releasesDownloadBaseURL = githubWebBase + "/" + defaultRepo + "/releases/download"
 var scheduleWindowsReplacement = scheduleWindowsReplacementCommand
 var artifactDownloadRetryDelay = 200 * time.Millisecond
 var replaceBinaryForUpgrade = replaceBinary
@@ -51,6 +56,15 @@ type upgradeInfo struct {
 	LatestVersion  string `json:"latest_version"`
 	NeedsUpdate    bool   `json:"needs_update"`
 	ReleaseURL     string `json:"release_url"`
+	Resolution     string `json:"resolution,omitempty"`
+}
+
+type githubAPIStatusError struct {
+	status int
+}
+
+func (e githubAPIStatusError) Error() string {
+	return fmt.Sprintf("GitHub API returned HTTP %d", e.status)
 }
 
 func fetchLatestReleaseForVersion(httpClient *http.Client, version string) (*githubRelease, error) {
@@ -70,25 +84,183 @@ func fetchLatestReleaseForVersion(httpClient *http.Client, version string) (*git
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+		return nil, githubAPIStatusError{status: resp.StatusCode}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMetadataBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read release: %w", err)
+	}
+	if len(body) > maxMetadataBytes {
+		return nil, fmt.Errorf("release metadata exceeds %d bytes", maxMetadataBytes)
 	}
 	var release githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+	if err := json.Unmarshal(body, &release); err != nil {
 		return nil, fmt.Errorf("decode release: %w", err)
+	}
+	if strings.TrimSpace(release.TagName) == "" {
+		return nil, fmt.Errorf("release metadata missing tag_name")
 	}
 	return &release, nil
 }
 
-func latestUpgradeMetadata(current string, httpClient *http.Client) (*githubRelease, upgradeInfo, error) {
-	release, err := fetchLatestReleaseForVersion(httpClient, current)
+// fetchLatestReleaseFromChecksums resolves the latest release tag and asset URLs
+// directly from GitHub's /releases/latest/download/checksums.txt redirect without
+// consuming the GitHub REST API unauthenticated rate limit (60 req/hr per IP).
+func fetchLatestReleaseFromChecksums(httpClient *http.Client, version string) (*githubRelease, error) {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: metadataDownloadTimeout}
+	}
+	req, err := http.NewRequest("GET", releasesLatestChecksumsURL, nil)
 	if err != nil {
-		return nil, upgradeInfo{}, err
+		return nil, fmt.Errorf("build checksums request: %w", err)
+	}
+	req.Header.Set("User-Agent", "DidaCLI/"+strings.TrimSpace(version))
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch latest checksums: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("checksums endpoint returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMetadataBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read latest checksums: %w", err)
+	}
+	if len(body) > maxMetadataBytes {
+		return nil, fmt.Errorf("latest checksums exceeds %d bytes", maxMetadataBytes)
+	}
+	return parseReleaseFromChecksums(body, releasesDownloadBaseURL)
+}
+
+func parseReleaseFromChecksums(checksums []byte, downloadBase string) (*githubRelease, error) {
+	base := strings.TrimRight(downloadBase, "/")
+	var tag string
+	var assets []githubAsset
+	seen := map[string]bool{}
+	for _, line := range strings.Split(string(checksums), "\n") {
+		parts := strings.Fields(line)
+		if len(parts) != 2 {
+			continue
+		}
+		name := parts[1]
+		if !strings.HasPrefix(name, "dida_v") {
+			continue
+		}
+		rest := strings.TrimPrefix(name, "dida_")
+		idx := strings.IndexByte(rest, '_')
+		if idx <= 1 {
+			continue
+		}
+		candidateTag := rest[:idx]
+		if tag == "" {
+			tag = candidateTag
+		} else if candidateTag != tag {
+			continue
+		}
+		if !seen[name] {
+			seen[name] = true
+			assets = append(assets, githubAsset{
+				Name:               name,
+				BrowserDownloadURL: fmt.Sprintf("%s/%s/%s", base, tag, name),
+			})
+		}
+	}
+	if tag == "" || len(assets) == 0 {
+		return nil, fmt.Errorf("could not resolve release tag from checksums.txt")
+	}
+	assets = append(assets, githubAsset{
+		Name:               "checksums.txt",
+		BrowserDownloadURL: fmt.Sprintf("%s/%s/checksums.txt", base, tag),
+	})
+	return &githubRelease{TagName: tag, Assets: assets}, nil
+}
+
+func fetchReleaseByTag(tag string, downloadBase string) (*githubRelease, error) {
+	normalized := strings.TrimSpace(tag)
+	if normalized == "" {
+		return nil, fmt.Errorf("version tag must not be empty")
+	}
+	if !strings.HasPrefix(normalized, "v") {
+		normalized = "v" + normalized
+	}
+	if !isStrictReleaseTag(normalized) {
+		return nil, fmt.Errorf("invalid version %q (expected vX.Y.Z)", tag)
+	}
+	ext := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = ".zip"
+	}
+	assetName := fmt.Sprintf("dida_%s_%s_%s%s", normalized, runtime.GOOS, runtime.GOARCH, ext)
+	base := strings.TrimRight(downloadBase, "/")
+	return &githubRelease{
+		TagName: normalized,
+		Assets: []githubAsset{
+			{
+				Name:               assetName,
+				BrowserDownloadURL: fmt.Sprintf("%s/%s/%s", base, normalized, assetName),
+			},
+			{
+				Name:               "checksums.txt",
+				BrowserDownloadURL: fmt.Sprintf("%s/%s/checksums.txt", base, normalized),
+			},
+		},
+	}, nil
+}
+
+func isStrictReleaseTag(tag string) bool {
+	if !strings.HasPrefix(tag, "v") {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(tag, "v"), ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		for _, ch := range part {
+			if ch < '0' || ch > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func shouldFallbackToChecksums(err error) bool {
+	var apiErr githubAPIStatusError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.status == http.StatusForbidden ||
+		apiErr.status == http.StatusTooManyRequests ||
+		apiErr.status >= http.StatusInternalServerError
+}
+
+func latestUpgradeMetadata(current string, httpClient *http.Client) (*githubRelease, upgradeInfo, error) {
+	release, apiErr := fetchLatestReleaseForVersion(httpClient, current)
+	resolution := "github_api"
+	if apiErr != nil {
+		if !shouldFallbackToChecksums(apiErr) {
+			return nil, upgradeInfo{}, apiErr
+		}
+		// Fall back to checksums.txt redirect when the GitHub REST API is rate-limited
+		// (403/429) or returning 5xx (matches install.sh / install.ps1 / npm install.js).
+		fallbackRelease, fbErr := fetchLatestReleaseFromChecksums(httpClient, current)
+		if fbErr != nil {
+			return nil, upgradeInfo{}, apiErr
+		}
+		release = fallbackRelease
+		resolution = "checksums_fallback"
 	}
 	info := upgradeInfo{
 		CurrentVersion: current,
 		LatestVersion:  release.TagName,
 		NeedsUpdate:    isNewer(release.TagName, current),
 		ReleaseURL:     fmt.Sprintf("https://github.com/%s/releases/tag/%s", defaultRepo, release.TagName),
+		Resolution:     resolution,
 	}
 	return release, info, nil
 }
@@ -283,7 +455,11 @@ func retryAfterDelay(value string) time.Duration {
 	}
 	seconds, err := parseIntStrict(value)
 	if err == nil && seconds > 0 {
-		return time.Duration(seconds) * time.Second
+		delay := time.Duration(seconds) * time.Second
+		if delay > maxRetryAfterDelay {
+			return maxRetryAfterDelay
+		}
+		return delay
 	}
 	when, err := http.ParseTime(value)
 	if err != nil {
@@ -292,6 +468,9 @@ func retryAfterDelay(value string) time.Duration {
 	delay := time.Until(when)
 	if delay < 0 {
 		return 0
+	}
+	if delay > maxRetryAfterDelay {
+		return maxRetryAfterDelay
 	}
 	return delay
 }
@@ -325,8 +504,9 @@ func verifyChecksum(data []byte, checksums []byte, archiveName string) error {
 		if parts[1] == archiveName {
 			hash := sha256.Sum256(data)
 			actual := hex.EncodeToString(hash[:])
-			if actual != parts[0] {
-				return fmt.Errorf("checksum mismatch: got %s, want %s", actual, parts[0])
+			want := strings.ToLower(parts[0])
+			if actual != want {
+				return fmt.Errorf("checksum mismatch: got %s, want %s", actual, want)
 			}
 			return nil
 		}
@@ -453,15 +633,74 @@ func replaceBinary(newBinary []byte) (replaceResult, error) {
 }
 
 func replaceBinaryUnix(exePath string, newBinary []byte) (replaceResult, error) {
-	tmpPath := exePath + ".new"
-	if err := os.WriteFile(tmpPath, newBinary, 0o755); err != nil {
+	dir := filepath.Dir(exePath)
+	tmp, err := os.CreateTemp(dir, ".dida-upgrade-*")
+	if err != nil {
+		return replaceResult{}, fmt.Errorf("create temp binary: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	mode := os.FileMode(0o755)
+	if info, statErr := os.Stat(exePath); statErr == nil && info.Mode().Perm() != 0 {
+		mode = info.Mode().Perm()
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return replaceResult{}, fmt.Errorf("chmod temp binary: %w", err)
+	}
+	if _, err := tmp.Write(newBinary); err != nil {
+		_ = tmp.Close()
 		return replaceResult{}, fmt.Errorf("write new binary: %w", err)
 	}
+	if err := tmp.Close(); err != nil {
+		return replaceResult{}, fmt.Errorf("close new binary: %w", err)
+	}
 	if err := os.Rename(tmpPath, exePath); err != nil {
-		os.Remove(tmpPath)
 		return replaceResult{}, fmt.Errorf("replace binary: %w", err)
 	}
+	cleanup = false
 	return replaceResult{Status: "installed"}, nil
+}
+
+// detectInstallMethod inspects the resolved executable path to identify
+// whether the binary is managed by npm, Homebrew, Scoop, WinGet, or standalone.
+func detectInstallMethod(exePath string) (method string, hint string) {
+	norm := strings.ToLower(filepath.ToSlash(exePath))
+	switch {
+	case strings.Contains(norm, "/cellar/dida/") || strings.Contains(norm, "/homebrew/cellar/") || strings.Contains(norm, "/linuxbrew/"):
+		return "homebrew", "brew upgrade dida"
+	case strings.Contains(norm, "/scoop/apps/dida/"):
+		return "scoop", "scoop update dida"
+	case strings.Contains(norm, "/winget/packages/"):
+		return "winget", "winget upgrade DeliciousBuding.DidaCLI"
+	case strings.Contains(norm, "/node_modules/@delicious233/dida-cli/"):
+		return "npm", "npm install -g @delicious233/dida-cli@latest"
+	default:
+		return "standalone", "dida upgrade"
+	}
+}
+
+func currentInstallMethod() (string, string) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return "unknown", ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+	return detectInstallMethod(exePath)
+}
+
+func resolveUpgradeDownloadBase() string {
+	if override := strings.TrimSpace(os.Getenv("DIDA_DOWNLOAD_BASE")); override != "" {
+		return strings.TrimRight(override, "/")
+	}
+	return strings.TrimRight(releasesDownloadBaseURL, "/")
 }
 
 func replaceBinaryWindows(exePath string, newBinary []byte) (replaceResult, error) {
@@ -501,14 +740,24 @@ set "TARGET=%s"
 set "SOURCE=%s"
 set "SELF=%s"
 set "PID=%d"
+set "TRIES=0"
 :wait
-tasklist /FI "PID eq %%PID%%" 2>NUL | find "%%PID%%" >NUL
+tasklist /NH /FO CSV /FI "PID eq %%PID%%" 2>NUL | findstr /C:",""%%PID%%""," >NUL
 if not errorlevel 1 (
+  set /a TRIES+=1
+  if %%TRIES%% GEQ 60 goto move_try
   timeout /T 1 /NOBREAK >NUL
   goto wait
 )
-move /Y "%%SOURCE%%" "%%TARGET%%" >NUL
-if errorlevel 1 exit /B 1
+set "TRIES=0"
+:move_try
+move /Y "%%SOURCE%%" "%%TARGET%%" >NUL 2>NUL
+if errorlevel 1 (
+  set /a TRIES+=1
+  if %%TRIES%% GEQ 10 exit /B 1
+  timeout /T 1 /NOBREAK >NUL
+  goto move_try
+)
 (goto) 2>NUL & del "%%SELF%%" >NUL 2>NUL
 `, batchSetValue(exePath), batchSetValue(newPath), batchSetValue(scriptPath), pid)
 }

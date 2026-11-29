@@ -4,6 +4,7 @@ set -eu
 repo="${DIDA_REPO:-DeliciousBuding/dida-cli}"
 version="${DIDA_VERSION:-}"
 install_dir="${DIDA_INSTALL_DIR:-$HOME/.local/bin}"
+download_base="${DIDA_DOWNLOAD_BASE:-}"
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -16,9 +17,9 @@ download() {
   url="$1"
   out="$2"
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$url" -o "$out"
+    curl -fsSL --retry 3 --retry-delay 1 "$url" -o "$out"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q "$url" -O "$out"
+    wget -q --tries=3 "$url" -O "$out"
   else
     echo "error: curl or wget is required" >&2
     exit 1
@@ -56,10 +57,25 @@ fi
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT INT TERM
-if [ -z "$version" ]; then
+if [ -n "$version" ]; then
+  case "$version" in
+    v*) ;;
+    *) version="v$version" ;;
+  esac
+fi
+if [ -n "$download_base" ]; then
+  base_url="${download_base%/}"
+  download "$base_url/checksums.txt" "$tmp_dir/checksums.txt"
+  if [ -z "$version" ]; then
+    asset="$(grep "  dida_v.*_${os}_${arch}\\.${archive_ext}\$" "$tmp_dir/checksums.txt" | awk '{print $2}' | head -n 1 || true)"
+    version="$(printf '%s\n' "$asset" | sed -n "s/^dida_\\(v[^_]*\\)_${os}_${arch}\\.${archive_ext}\$/\\1/p")"
+  else
+    asset="dida_${version}_${os}_${arch}.${archive_ext}"
+  fi
+elif [ -z "$version" ]; then
   base_url="https://github.com/$repo/releases/latest/download"
   download "$base_url/checksums.txt" "$tmp_dir/checksums.txt"
-  asset="$(grep "  dida_v.*_${os}_${arch}\\.${archive_ext}\$" "$tmp_dir/checksums.txt" | awk '{print $2}' | head -n 1)"
+  asset="$(grep "  dida_v.*_${os}_${arch}\\.${archive_ext}\$" "$tmp_dir/checksums.txt" | awk '{print $2}' | head -n 1 || true)"
   version="$(printf '%s\n' "$asset" | sed -n "s/^dida_\\(v[^_]*\\)_${os}_${arch}\\.${archive_ext}\$/\\1/p")"
 else
   base_url="https://github.com/$repo/releases/download/$version"
@@ -74,7 +90,7 @@ fi
 echo "Installing DidaCLI $version for $os/$arch"
 download "$base_url/$asset" "$tmp_dir/$asset"
 
-expected="$(grep "  $asset\$" "$tmp_dir/checksums.txt" | awk '{print $1}')"
+expected="$(awk -v target="$asset" '$2 == target { print $1; exit }' "$tmp_dir/checksums.txt")"
 if [ -z "$expected" ]; then
   echo "error: checksum not found for $asset" >&2
   exit 1
@@ -91,17 +107,32 @@ if [ "$actual" != "$expected" ]; then
   exit 1
 fi
 
-mkdir -p "$install_dir"
+mkdir -p "$install_dir" "$tmp_dir/out"
 if [ "$archive_ext" = "zip" ]; then
-  need_cmd unzip
-  unzip -q "$tmp_dir/$asset" -d "$tmp_dir/out"
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q "$tmp_dir/$asset" -d "$tmp_dir/out"
+  elif command -v tar >/dev/null 2>&1; then
+    tar -xf "$tmp_dir/$asset" -C "$tmp_dir/out"
+  else
+    need_cmd unzip
+  fi
 else
-  tar -xzf "$tmp_dir/$asset" -C "$tmp_dir"
-  mv "$tmp_dir/dida_${version}_${os}_${arch}" "$tmp_dir/out"
+  tar -xzf "$tmp_dir/$asset" -C "$tmp_dir/out"
 fi
 
-cp "$tmp_dir/out/dida_${version}_${os}_${arch}/$binary_name" "$install_dir/$binary_name" 2>/dev/null || cp "$tmp_dir/out/$binary_name" "$install_dir/$binary_name"
-chmod +x "$install_dir/$binary_name" 2>/dev/null || true
+staged="$install_dir/.${binary_name}.tmp.$$"
+src_bin=""
+if [ -f "$tmp_dir/out/dida_${version}_${os}_${arch}/$binary_name" ]; then
+  src_bin="$tmp_dir/out/dida_${version}_${os}_${arch}/$binary_name"
+elif [ -f "$tmp_dir/out/$binary_name" ]; then
+  src_bin="$tmp_dir/out/$binary_name"
+else
+  echo "error: binary $binary_name not found in archive" >&2
+  exit 1
+fi
+cp "$src_bin" "$staged"
+chmod +x "$staged" 2>/dev/null || true
+mv -f "$staged" "$install_dir/$binary_name"
 
 case ":$PATH:" in
   *":$install_dir:"*) ;;

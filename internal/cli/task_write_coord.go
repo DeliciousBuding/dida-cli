@@ -6,11 +6,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DeliciousBuding/dida-cli/internal/auth"
 	"github.com/DeliciousBuding/dida-cli/internal/identity"
-	"github.com/DeliciousBuding/dida-cli/internal/model"
 	"github.com/DeliciousBuding/dida-cli/internal/openapi"
 	"github.com/DeliciousBuding/dida-cli/internal/webapi"
 )
@@ -264,55 +264,83 @@ func commandLabel(command string) string {
 	}
 }
 
-func projectIDsFromSyncView(view model.SyncView) []string {
-	ids := make([]string, 0, len(view.Projects))
-	for _, p := range view.Projects {
-		if strings.TrimSpace(p.ID) != "" {
-			ids = append(ids, p.ID)
-		}
-	}
-	return ids
-}
-
-// verifyAccountIdentities hits live APIs and rewrites identity.json.
+// verifyAccountIdentities hits live APIs in parallel and rewrites identity.json.
 func verifyAccountIdentities(ctx context.Context) (map[string]any, error) {
 	store, err := identity.Load()
 	if err != nil {
 		store = &identity.Store{Channels: map[string]identity.ChannelIdentity{}}
 	}
 
-	// Web via cookie + full sync project list (reuse the same loaded cookie client)
-	if cookieTok, err := auth.LoadCookieToken(); err == nil {
+	cookieTok, cookieErr := auth.LoadCookieToken()
+	hasCookie := cookieErr == nil
+	accessToken, _, openErr := openapi.LoadAccessToken()
+	hasOpenAPI := openErr == nil && strings.TrimSpace(accessToken) != ""
+
+	var (
+		wg           sync.WaitGroup
+		webStatus    map[string]any
+		webStatusErr error
+		webProfile   map[string]any
+		webSync      *webapi.SyncPayload
+		webSyncErr   error
+		openProjects []map[string]any
+		openProjErr  error
+	)
+
+	if hasCookie {
 		webClient := webapi.NewClient(cookieTok.Token)
-		status, err := webClient.UserStatus(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("webapi user status: %w", err)
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			webStatus, webStatusErr = webClient.UserStatus(ctx)
+		}()
+		go func() {
+			defer wg.Done()
+			webProfile, _ = webClient.UserProfile(ctx)
+		}()
+		go func() {
+			defer wg.Done()
+			webSync, webSyncErr = webClient.FullSync(ctx)
+		}()
+	}
+
+	if hasOpenAPI {
+		openClient := openapi.NewClient(accessToken)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			openProjects, openProjErr = openClient.Projects(ctx)
+		}()
+	}
+
+	wg.Wait()
+
+	if hasCookie {
+		if webStatusErr != nil {
+			return nil, fmt.Errorf("webapi user status: %w", webStatusErr)
 		}
-		profile, _ := webClient.UserProfile(ctx)
-		projectIDs := []string{}
-		if syncPayload, err := webClient.FullSync(ctx); err == nil {
-			view := model.BuildSyncView(syncPayload.InboxID, syncPayload.Projects, syncPayload.Tasks, syncPayload.ProjectGroups, syncPayload.Tags, syncPayload.Filters, time.Now())
-			projectIDs = projectIDsFromSyncView(view)
+		projectFP := ""
+		if webSyncErr == nil && webSync != nil {
+			projectFP = identity.ProjectFingerprint(identity.ExtractProjectIDs(webSync.Projects))
+		} else if existing, ok := store.Get(identity.ChannelWebAPI); ok && existing.CredFP == identity.CredentialFingerprint(cookieTok.Token) {
+			projectFP = existing.ProjectFP
 		}
 		store.Put(identity.ChannelIdentity{
 			Channel:    identity.ChannelWebAPI,
-			UserID:     identity.StringField(status, "userId"),
-			Name:       identity.StringField(profile, "displayName", "name"),
-			ProjectFP:  identity.ProjectFingerprint(projectIDs),
+			UserID:     identity.StringField(webStatus, "userId"),
+			Name:       identity.StringField(webProfile, "displayName", "name"),
+			ProjectFP:  projectFP,
 			CredFP:     identity.CredentialFingerprint(cookieTok.Token),
 			VerifiedAt: time.Now().UnixMilli(),
 			Source:     "account-verify",
 		})
 	}
 
-	// OpenAPI via personal token (DIDA365_OPENAPI_TOKEN) or saved OAuth token
-	if accessToken, _, err := openapi.LoadAccessToken(); err == nil && strings.TrimSpace(accessToken) != "" {
-		client := openapi.NewClient(accessToken)
-		projects, err := client.Projects(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("openapi project list: %w", err)
+	if hasOpenAPI {
+		if openProjErr != nil {
+			return nil, fmt.Errorf("openapi project list: %w", openProjErr)
 		}
-		fp := identity.ProjectFingerprint(identity.ExtractProjectIDs(projects))
+		fp := identity.ProjectFingerprint(identity.ExtractProjectIDs(openProjects))
 		userID, name := "", ""
 		if web, ok := store.Get(identity.ChannelWebAPI); ok && web.ProjectFP != "" && web.ProjectFP == fp {
 			userID, name = web.UserID, web.Name

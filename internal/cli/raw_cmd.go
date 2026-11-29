@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"strings"
 
 	"github.com/DeliciousBuding/dida-cli/internal/webapi"
 )
@@ -73,17 +75,18 @@ func parseRawGetArgs(args []string) (string, string, error) {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--api-version":
-			if i+1 >= len(args) {
-				return "", "", fmt.Errorf("--api-version requires v1 or v2")
+			v, err := requireFlagValue(args, i+1, "--api-version", "v1 or v2")
+			if err != nil {
+				return "", "", err
 			}
-			version = args[i+1]
+			version = v
 			i++
 		case "--v1":
 			version = "v1"
 		case "--v2":
 			version = "v2"
 		default:
-			if path == "" {
+			if path == "" && !strings.HasPrefix(args[i], "-") {
 				path = args[i]
 				continue
 			}
@@ -92,6 +95,19 @@ func parseRawGetArgs(args []string) (string, string, error) {
 	}
 	if path == "" {
 		return "", "", fmt.Errorf("missing path")
+	}
+	if strings.Contains(path, "://") {
+		return "", "", fmt.Errorf("path must be relative to the Web API base URL")
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	parsed, err := url.Parse(path)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" || strings.HasPrefix(path, "//") {
+		return "", "", fmt.Errorf("path must be relative to the Web API base URL")
+	}
+	if strings.Contains(parsed.Path, "..") || strings.Contains(path, "\\") {
+		return "", "", fmt.Errorf("path must not contain parent traversal")
 	}
 	if version != "v1" && version != "v2" {
 		return "", "", fmt.Errorf("--api-version must be v1 or v2")

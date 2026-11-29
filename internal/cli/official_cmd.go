@@ -333,9 +333,15 @@ func parseOfficialPayloadFlags(args []string) (map[string]any, error) {
 			if i+1 >= len(args) {
 				return nil, fmt.Errorf("--args-json requires a value")
 			}
-			if err := json.Unmarshal([]byte(args[i+1]), &payload); err != nil {
+			var decoded any
+			if err := json.Unmarshal([]byte(args[i+1]), &decoded); err != nil {
 				return nil, fmt.Errorf("decode --args-json: %w", err)
 			}
+			obj, ok := decoded.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("--args-json must be a JSON object")
+			}
+			payload = obj
 			i++
 		case "--args-file":
 			if i+1 >= len(args) {
@@ -345,9 +351,15 @@ func parseOfficialPayloadFlags(args []string) (map[string]any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("read args file: %w", err)
 			}
-			if err := json.Unmarshal(data, &payload); err != nil {
+			var decoded any
+			if err := json.Unmarshal(data, &decoded); err != nil {
 				return nil, fmt.Errorf("decode args file: %w", err)
 			}
+			obj, ok := decoded.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("--args-file must contain a JSON object")
+			}
+			payload = obj
 			i++
 		default:
 			return nil, fmt.Errorf("unknown flag %q", args[i])

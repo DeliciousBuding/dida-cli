@@ -4,6 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const http = require("http");
 const https = require("https");
 const { execFileSync } = require("child_process");
 const pkg = require("../package.json");
@@ -29,15 +30,21 @@ function createInstallPlan(options = {}) {
   const env = options.env || process.env;
   const packageJson = options.packageJson || pkg;
   const repo = options.repo || env.DIDA_REPO || defaultRepo;
-  const version = env.DIDA_VERSION || `v${packageJson.version}`;
+  const rawVersion = env.DIDA_VERSION;
+  const version = rawVersion
+    ? (rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`)
+    : `v${packageJson.version}`;
   const osName = platformName(options.platform);
   const arch = archName(options.arch);
   const ext = osName === "windows" ? "zip" : "tar.gz";
   const exe = osName === "windows" ? "dida.exe" : "dida";
   const installedExe = osName === "windows" ? "dida.exe" : "dida-bin";
-  const base = version
-    ? `https://github.com/${repo}/releases/download/${version}`
-    : `https://github.com/${repo}/releases/latest/download`;
+  const baseOverride = (options.downloadBase || env.DIDA_DOWNLOAD_BASE || "").replace(/\/+$/, "");
+  const base = baseOverride
+    ? baseOverride
+    : (version
+      ? `https://github.com/${repo}/releases/download/${version}`
+      : `https://github.com/${repo}/releases/latest/download`);
 
   return { repo, version, osName, arch, ext, exe, installedExe, base };
 }
@@ -88,6 +95,14 @@ function shouldRetryDownload(error) {
   return error && error.retryable === true;
 }
 
+function defaultHttpGet(url, options, callback) {
+  const parsed = new URL(url);
+  if (parsed.protocol === "http:") {
+    return http.get(url, options, callback);
+  }
+  return https.get(url, options, callback);
+}
+
 function requestBuffer(url, options = {}) {
   const requestOptions = typeof options === "number" ? { redirects: options } : options;
   const redirects = requestOptions.redirects || 0;
@@ -95,7 +110,7 @@ function requestBuffer(url, options = {}) {
   const retries = requestOptions.retries ?? 2;
   const retryDelayMs = requestOptions.retryDelayMs ?? 250;
   const wait = requestOptions.wait || requestOptions.sleep || sleep;
-  const get = requestOptions.get || https.get;
+  const get = requestOptions.get || defaultHttpGet;
 
   return requestBufferWithRetries(url, { ...requestOptions, redirects, maxRedirects, retries, retryDelayMs, wait, get });
 }
@@ -141,13 +156,13 @@ function requestBufferOnce(url, requestOptions) {
           return;
         }
         const next = new URL(res.headers.location, url).toString();
-        requestBuffer(next, { ...requestOptions, redirects: requestOptions.redirects + 1 })
+        requestBufferOnce(next, { ...requestOptions, redirects: requestOptions.redirects + 1 })
           .then((value) => finish(null, value), (error) => finish(error));
         return;
       }
       if (res.statusCode !== 200) {
         res.resume();
-        const error = res.statusCode >= 500
+        const error = (res.statusCode === 429 || res.statusCode >= 500)
           ? retryableError(`download failed ${res.statusCode}: ${url}`)
           : new Error(`download failed ${res.statusCode}: ${url}`);
         finish(error);
@@ -202,11 +217,24 @@ function verifyArchiveChecksum(checksumsText, asset, archive) {
 async function main(options = {}) {
   const plan = createInstallPlan(options);
   const download = options.requestBuffer || requestBuffer;
-  const checksums = await download(`${plan.base}/checksums.txt`);
-  const checksumsText = checksums.toString("utf8");
-  const { asset } = resolveAssetFromChecksums(checksumsText, plan);
 
-  const archive = await download(`${plan.base}/${asset}`);
+  let checksumsText;
+  let asset;
+  let archive;
+  if (plan.version) {
+    asset = `dida_${plan.version}_${plan.osName}_${plan.arch}.${plan.ext}`;
+    const [checksumsBuf, archiveBuf] = await Promise.all([
+      download(`${plan.base}/checksums.txt`),
+      download(`${plan.base}/${asset}`),
+    ]);
+    checksumsText = checksumsBuf.toString("utf8");
+    archive = archiveBuf;
+  } else {
+    const checksums = await download(`${plan.base}/checksums.txt`);
+    checksumsText = checksums.toString("utf8");
+    ({ asset } = resolveAssetFromChecksums(checksumsText, plan));
+    archive = await download(`${plan.base}/${asset}`);
+  }
   verifyArchiveChecksum(checksumsText, asset, archive);
 
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dida-npm-"));
@@ -214,7 +242,11 @@ async function main(options = {}) {
     const archivePath = path.join(temp, asset);
     fs.writeFileSync(archivePath, archive);
     if (plan.ext === "zip") {
-      execFileSync("powershell", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${temp.replace(/'/g, "''")}' -Force`], { stdio: "inherit" });
+      try {
+        execFileSync("tar", ["-xf", archivePath, "-C", temp], { stdio: "ignore" });
+      } catch {
+        execFileSync("powershell", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${temp.replace(/'/g, "''")}' -Force`], { stdio: "inherit" });
+      }
     } else {
       execFileSync("tar", ["-xzf", archivePath, "-C", temp], { stdio: "inherit" });
     }
@@ -222,8 +254,15 @@ async function main(options = {}) {
     if (!found) throw new Error("binary not found in archive");
     fs.mkdirSync(binDir, { recursive: true });
     const target = path.join(binDir, plan.installedExe);
-    fs.copyFileSync(found, target);
-    if (plan.osName !== "windows") fs.chmodSync(target, 0o755);
+    const staged = path.join(binDir, `.${plan.installedExe}.tmp-${process.pid}-${Date.now()}`);
+    fs.copyFileSync(found, staged);
+    if (plan.osName !== "windows") fs.chmodSync(staged, 0o755);
+    try {
+      fs.renameSync(staged, target);
+    } catch (renameErr) {
+      fs.rmSync(staged, { force: true });
+      throw renameErr;
+    }
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

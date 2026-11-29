@@ -8,10 +8,25 @@ import (
 )
 
 var (
-	// humanReminder re matches optional leading '-', then duration chunks.
+	// humanDurationRe matches optional leading '-', then duration chunks.
 	// Examples: 30m, 15min, 1h, 1h30m, -15m, 0, at-start
 	humanDurationRe = regexp.MustCompile(`(?i)^-?(?:(\d+)\s*h(?:ours?)?)?\s*(?:(\d+)\s*m(?:in(?:utes?)?)?)?\s*(?:(\d+)\s*s(?:ec(?:onds?)?)?)?$`)
+	// isoDurationRe validates strict ISO-8601 duration payloads used in TRIGGER strings
+	// such as PT0S, -PT15M, -P1D, -P1W, -P1DT2H30M.
+	isoDurationRe = regexp.MustCompile(`(?i)^-?P(?:(?:\d+W)|(?:(?:\d+Y)?(?:\d+M)?(?:\d+D)?(?:T(?:\d+H)?(?:\d+M)?(?:\d+S)?)?))$`)
 )
+
+func isValidISODuration(body string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(body))
+	if upper == "" || upper == "P" || upper == "-P" || upper == "PT" || upper == "-PT" {
+		return false
+	}
+	if !isoDurationRe.MatchString(upper) {
+		return false
+	}
+	// Ensure at least one digit exists after P (reject bare "PT" or "-P").
+	return strings.ContainsAny(upper, "0123456789")
+}
 
 // normalizeReminder converts a human or TRIGGER reminder into a Dida TRIGGER string.
 // "Before due/start" is the default semantic for bare durations (30m => TRIGGER:-PT30M).
@@ -30,15 +45,14 @@ func normalizeReminder(value string) (string, error) {
 		if body == "" {
 			return "", fmt.Errorf("invalid reminder %q: empty TRIGGER body", value)
 		}
-		// Accept common ISO-8601 duration forms already used by Dida.
-		if !strings.HasPrefix(strings.ToUpper(body), "P") && !strings.HasPrefix(strings.ToUpper(body), "-P") {
+		if !isValidISODuration(body) {
 			return "", fmt.Errorf("invalid TRIGGER reminder %q: expected ISO-8601 duration after TRIGGER prefix", value)
 		}
-		return "TRIGGER:" + body, nil
+		return "TRIGGER:" + strings.ToUpper(body), nil
 	}
-	// Bare ISO duration without TRIGGER prefix.
-	if strings.HasPrefix(upper, "P") || strings.HasPrefix(upper, "-P") {
-		return "TRIGGER:" + value, nil
+	// Bare ISO duration without TRIGGER prefix (e.g. -PT15M, P1D).
+	if isValidISODuration(upper) {
+		return "TRIGGER:" + upper, nil
 	}
 
 	neg := strings.HasPrefix(value, "-")

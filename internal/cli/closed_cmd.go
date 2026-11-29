@@ -56,9 +56,11 @@ func runClosed(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) 
 }
 
 func parseClosedListFlags(args []string, now time.Time) (closedListOptions, error) {
+	fromTime := startOfDay(now.AddDate(0, 0, -30))
+	toTime := endOfDay(now)
 	opts := closedListOptions{
-		From:  startOfDay(now.AddDate(0, 0, -30)).Format("2006-01-02 15:04:05"),
-		To:    endOfDay(now).Format("2006-01-02 15:04:05"),
+		From:  fromTime.Format("2006-01-02 15:04:05"),
+		To:    toTime.Format("2006-01-02 15:04:05"),
 		Limit: 50,
 	}
 	for i := 0; i < len(args); i++ {
@@ -67,7 +69,11 @@ func parseClosedListFlags(args []string, now time.Time) (closedListOptions, erro
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s requires a project id", args[i])
 			}
-			opts.ProjectIDs = append(opts.ProjectIDs, args[i+1])
+			v, err := parseIDValue(args, i+1, "project")
+			if err != nil {
+				return opts, err
+			}
+			opts.ProjectIDs = append(opts.ProjectIDs, v)
 			i++
 		case "--status":
 			if i+1 >= len(args) {
@@ -87,7 +93,8 @@ func parseClosedListFlags(args []string, now time.Time) (closedListOptions, erro
 			if err != nil {
 				return opts, fmt.Errorf("--from must be YYYY-MM-DD")
 			}
-			opts.From = startOfDay(parsed).Format("2006-01-02 15:04:05")
+			fromTime = startOfDay(parsed)
+			opts.From = fromTime.Format("2006-01-02 15:04:05")
 			i++
 		case "--to":
 			if i+1 >= len(args) {
@@ -97,13 +104,15 @@ func parseClosedListFlags(args []string, now time.Time) (closedListOptions, erro
 			if err != nil {
 				return opts, fmt.Errorf("--to must be YYYY-MM-DD")
 			}
-			opts.To = endOfDay(parsed).Format("2006-01-02 15:04:05")
+			toTime = endOfDay(parsed)
+			opts.To = toTime.Format("2006-01-02 15:04:05")
 			i++
 		case "--completed-user":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("--completed-user requires a user id")
+			v, err := requireFlagValue(args, i+1, "--completed-user", "a user id")
+			if err != nil {
+				return opts, err
 			}
-			opts.CompletedUserID = args[i+1]
+			opts.CompletedUserID = v
 			i++
 		case "--limit":
 			if i+1 >= len(args) {
@@ -118,6 +127,9 @@ func parseClosedListFlags(args []string, now time.Time) (closedListOptions, erro
 		default:
 			return opts, fmt.Errorf("unknown flag %q", args[i])
 		}
+	}
+	if fromTime.After(toTime) {
+		return opts, fmt.Errorf("--from must be before or equal to --to")
 	}
 	return opts, nil
 }

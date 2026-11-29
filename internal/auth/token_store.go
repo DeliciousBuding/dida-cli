@@ -31,9 +31,33 @@ func (s *TokenStore) Save(data any) error {
 	if err != nil {
 		return fmt.Errorf("encode token: %w", err)
 	}
-	if err := os.WriteFile(s.Path, append(payload, '\n'), 0o600); err != nil {
+	payload = append(payload, '\n')
+	tmp, err := os.CreateTemp(dir, ".dida-token-*")
+	if err != nil {
+		return fmt.Errorf("create temp token file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod temp token file: %w", err)
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
 		return fmt.Errorf("write token file: %w", err)
 	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp token file: %w", err)
+	}
+	if err := os.Rename(tmpPath, s.Path); err != nil {
+		return fmt.Errorf("replace token file: %w", err)
+	}
+	cleanup = false
 	return nil
 }
 

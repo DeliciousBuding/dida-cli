@@ -117,12 +117,11 @@ func parseAgentContextFlags(args []string) (agentContextOptions, error) {
 }
 
 func buildAgentContext(view model.SyncView, opts agentContextOptions, now time.Time) (map[string]any, map[string]any) {
-	todayAll := model.TodayTasks(view.Tasks, now)
-	upcomingAll := model.UpcomingTasks(view.Tasks, now, opts.Days)
+	active := model.ActiveTasks(view.Tasks)
+	todayAll := model.TodayTasks(active, now)
+	upcomingAll := model.UpcomingTasks(active, now, opts.Days)
 	today := limitTasks(todayAll, opts.Limit)
 	upcoming := limitTasks(upcomingAll, opts.Limit)
-	active := model.ActiveTasks(view.Tasks)
-	quadrants := buildAgentQuadrants(active, opts)
 	data := map[string]any{
 		"inboxId":         view.InboxID,
 		"compact":         opts.Compact,
@@ -133,20 +132,22 @@ func buildAgentContext(view model.SyncView, opts agentContextOptions, now time.T
 		"projectGroups":   compactMapList(view.ProjectGroups),
 		"tags":            compactMapList(view.Tags),
 		"filters":         compactMapList(view.Filters),
-		"today":           taskOutput(today, opts.Compact),
-		"upcoming":        taskOutput(upcoming, opts.Compact),
-		"quadrants":       quadrants,
 		"recommendedNext": []string{"dida task get <task-id> --json", "dida schema show task.update --json"},
 	}
 	if opts.Outline {
 		quadrantRefs, quadrantTasks := buildAgentQuadrantRefs(active, opts)
-		indexTasks := append([]model.Task{}, today...)
+		indexTasks := make([]model.Task, 0, len(today)+len(upcoming)+len(quadrantTasks))
+		indexTasks = append(indexTasks, today...)
 		indexTasks = append(indexTasks, upcoming...)
 		indexTasks = append(indexTasks, quadrantTasks...)
 		data["taskIndex"] = compactTaskIndex(indexTasks)
 		data["today"] = taskIDs(today)
 		data["upcoming"] = taskIDs(upcoming)
 		data["quadrants"] = quadrantRefs
+	} else {
+		data["today"] = taskOutput(today, opts.Compact)
+		data["upcoming"] = taskOutput(upcoming, opts.Compact)
+		data["quadrants"] = buildAgentQuadrants(active, opts)
 	}
 	meta := map[string]any{
 		"projects":      len(view.Projects),

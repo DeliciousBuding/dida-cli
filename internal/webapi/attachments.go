@@ -23,6 +23,8 @@ func (c *Client) UploadCommentAttachment(ctx context.Context, projectID string, 
 	return c.doV1MultipartFile(ctx, path, "file", fileName, contentType, file)
 }
 
+const DefaultMaxDownloadBytes int64 = 200 << 20
+
 func (c *Client) doV1Download(ctx context.Context, path string, out io.Writer) (int64, string, error) {
 	if strings.TrimSpace(c.Token) == "" {
 		return 0, "", fmt.Errorf("missing Dida web cookie token")
@@ -67,9 +69,12 @@ func (c *Client) doV1Download(ctx context.Context, path string, out io.Writer) (
 			IncludeBody: os.Getenv("DIDA_DEBUG_API_ERRORS") == "1",
 		}
 	}
-	written, err := io.Copy(out, resp.Body)
+	written, err := io.Copy(out, io.LimitReader(resp.Body, DefaultMaxDownloadBytes+1))
 	if err != nil {
 		return written, resp.Header.Get("Content-Type"), fmt.Errorf("write response: %w", err)
+	}
+	if written > DefaultMaxDownloadBytes {
+		return written, resp.Header.Get("Content-Type"), fmt.Errorf("attachment download exceeded %d bytes", DefaultMaxDownloadBytes)
 	}
 	return written, resp.Header.Get("Content-Type"), nil
 }
@@ -112,6 +117,7 @@ func (c *Client) doV1MultipartFile(ctx context.Context, path string, fieldName s
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURLV1, "/")+path, pr)
 	if err != nil {
+		_ = pr.Close()
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
@@ -159,5 +165,5 @@ func (c *Client) doV1MultipartFile(ctx context.Context, path string, fieldName s
 }
 
 func escapeMultipartValue(value string) string {
-	return strings.NewReplacer("\\", "\\\\", `"`, "\\\"").Replace(value)
+	return strings.NewReplacer("\\", "\\\\", `"`, "\\\"", "\r", "", "\n", "").Replace(value)
 }
