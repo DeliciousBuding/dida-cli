@@ -3,44 +3,32 @@ set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 checker="$repo_root/scripts/winget-submission-preflight.sh"
+updater="$repo_root/scripts/update-packaging-templates.sh"
 
-run_case() {
+# Exercise the current templates without network access. The checksum cases
+# below use a fixed release fixture independent of the current template version.
+bash "$checker" >/dev/null
+
+run_case() (
   local name="$1"
-  local expected="$2"
+  local expected_error="$2"
   local mutate="$3"
   shift 3
   local work
-  local out_file
-  local err_file
   work="$(mktemp -d)"
-  out_file="$(mktemp)"
-  err_file="$(mktemp)"
-  cp -R "$repo_root/packaging" "$work/packaging"
+  trap 'cd "$repo_root"; rm -rf "$work"' EXIT
   cp -R "$repo_root/scripts" "$work/scripts"
-  (
-    cd "$work"
-    git init -q
-    bash -c "$mutate"
-    set +e
-    bash "$checker" "$@" >"$out_file" 2>"$err_file"
-    code="$?"
-    set -e
-    if [[ "$expected" == "pass" && "$code" -ne 0 ]]; then
-      cat "$out_file"
-      cat "$err_file" >&2
-      echo "$name: expected pass, got exit $code" >&2
-      exit 1
-    fi
-    if [[ "$expected" == "fail" && "$code" -eq 0 ]]; then
-      cat "$out_file"
-      cat "$err_file" >&2
-      echo "$name: expected fail, got pass" >&2
-      exit 1
-    fi
-  )
-  rm -rf "$work"
-  rm -f "$out_file" "$err_file"
-}
+  cd "$work"
+  git init -q
+  bash "$updater" --version v0.2.6 --checksums-file "$checksums_file" >/dev/null
+  bash -c "$mutate"
+  if bash "$checker" "$@" >preflight.out 2>preflight.err || ! grep -Fq -- "$expected_error" preflight.err; then
+    cat preflight.out
+    cat preflight.err >&2
+    echo "$name: expected failure containing '$expected_error'" >&2
+    exit 1
+  fi
+)
 
 checksums_file="$(mktemp)"
 trap 'rm -f "$checksums_file"' EXIT
@@ -53,15 +41,13 @@ e60f730dd01343eaa35f79a701a77b944d9d6440236bf8bc7dcfdaae78398dc9  dida_v0.2.6_da
 aa56c2f60b9b019d89fe684fe5ad3c1bab7eb3df0d4624cefb0462419bed4cdf  dida_v0.2.6_linux_arm64.tar.gz
 EOF
 
-run_case "current winget preflight passes" pass ":" --checksums-file "$checksums_file"
-
 work="$(mktemp -d)"
 trap 'rm -rf "$work"; rm -f "$checksums_file"' EXIT
-cp -R "$repo_root/packaging" "$work/packaging"
 cp -R "$repo_root/scripts" "$work/scripts"
 (
   cd "$work"
   git init -q
+  bash "$updater" --version v0.2.6 --checksums-file "$checksums_file" >/dev/null
   bash "$checker" --checksums-file "$checksums_file" >"$work/preflight.out"
   grep -q 'winget submission preflight passed for DeliciousBuding.DidaCLI v0.2.6' "$work/preflight.out"
   grep -q 'wingetcreate new "https://github.com/DeliciousBuding/dida-cli/releases/download/v0.2.6/dida_v0.2.6_windows_amd64.zip"' "$work/preflight.out"
@@ -93,18 +79,20 @@ export FAKE_WINGET_LOG="$work/winget.log"
 grep -q 'winget validate --manifest' "$FAKE_WINGET_LOG"
 grep -q 'winget manifest validation passed' "$work/validate.out"
 
-run_case "missing winget URL fails" fail \
+run_case "missing winget URL fails" "winget README does not reference v0.2.6 windows amd64 asset" \
   "grep -v 'dida_v0.2.6_windows_amd64.zip' packaging/winget/README.md > next && mv next packaging/winget/README.md" \
   --checksums-file "$checksums_file"
 
-run_case "invalid package id fails" fail ":" --package-id bad --checksums-file "$checksums_file"
+run_case "invalid package id fails" "winget package id must use publisher.package format" \
+  ":" --package-id bad --checksums-file "$checksums_file"
 
-run_case "missing winget command fails when required" fail ":" \
+run_case "missing winget command fails when required" "winget command is required" ":" \
   --require-tools --winget-command definitely-not-winget --checksums-file "$checksums_file"
 
-run_case "missing wingetcreate command fails when required" fail ":" \
-  --require-tools --wingetcreate-command definitely-not-wingetcreate --checksums-file "$checksums_file"
+run_case "missing wingetcreate command fails when required" "wingetcreate command is required" ":" \
+  --require-tools --winget-command bash --wingetcreate-command definitely-not-wingetcreate --checksums-file "$checksums_file"
 
-run_case "validate requires manifest dir" fail ":" --run-validate --checksums-file "$checksums_file"
+run_case "validate requires manifest dir" "--run-validate requires --manifest-dir" ":" \
+  --run-validate --winget-command bash --checksums-file "$checksums_file"
 
 echo "winget submission preflight tests passed"

@@ -124,7 +124,7 @@ Use first-class task field flags instead of raw payloads: `--content`, `--desc`,
 
 Important Web API update behavior:
 - Standard `dida task update` (without `--occurrence`) sends only the flags you specify, and the Web API clears omitted `startDate`/`dueDate`/`repeatFlag` fields. Read the task first with `dida task get <task-id> --json` and pass existing schedule/repeat fields when updating a scheduled or recurring task as a whole.
-- To reschedule **only one occurrence** ("only this cycle") of a recurring task, pass `--occurrence <rfc3339-or-local-time>` along with `--start`/`--due` (never combine with `--repeat*`). The CLI reads the full series task, validates the occurrence against the RRULE, and sends an atomic `/batch/task` (`update` series via `exDate` or head advance + `add` detached instance with `repeatTaskId`). Unsupported rules (`repeatFrom=2`, `ERULE:`) or unmatched occurrences fail closed and never fall back to mutating the whole series.
+- To reschedule **only one occurrence** of a recurring task through the Web API, pass its original time as `--occurrence <rfc3339-or-local-time>` and supply `--start`, `--due`, or both. Omit `--repeat`, `--repeat-from`, and `--repeat-flag`. The preview reads the current series, validates the occurrence against the RRULE, and shows the planned series update and detached task. Unsupported rules (`repeatFrom=2`, `ERULE:`) and unmatched occurrences fail before writing.
 
 Time inputs accept RFC3339, `YYYY-MM-DD[ HH:MM]`, or Dida wire UTC and are normalized before write. Reminder inputs accept human forms (`30m`, `15min`, `1h`, `at-start`) or `TRIGGER:-PT30M`.
 
