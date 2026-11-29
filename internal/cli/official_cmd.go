@@ -63,6 +63,7 @@ func runOfficialToken(args []string, jsonOut bool, stdout io.Writer, stderr io.W
 		if err != nil {
 			return failTyped("official token set", "auth", err.Error(), "", jsonOut, stdout, stderr)
 		}
+		invalidateMCPToolsCache()
 		data := map[string]any{
 			"saved":         true,
 			"token_preview": officialmcp.RedactForStatus(cfg.Token),
@@ -78,6 +79,7 @@ func runOfficialToken(args []string, jsonOut bool, stdout io.Writer, stderr io.W
 		if err := officialmcp.ClearTokenConfig(); err != nil {
 			return failTyped("official token clear", "auth", err.Error(), "", jsonOut, stdout, stderr)
 		}
+		invalidateMCPToolsCache()
 		if jsonOut {
 			return writeJSON(stdout, envelope{OK: true, Command: "official token clear", Data: map[string]any{"token_cleared": true}})
 		}
@@ -161,6 +163,25 @@ func officialTransport(client *officialmcp.Client) string {
 	return "legacy-session"
 }
 
+func loadOfficialToolsCached(client *officialmcp.Client) ([]officialmcp.Tool, string, int64, bool, error) {
+	credFP, mcpURL := mcpToolsCacheKey(client)
+	now := time.Now()
+	if cached, ok := loadCachedMCPTools(credFP, mcpURL, now); ok {
+		return cached.Tools, cached.CacheScope, cached.TTLMs, true, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := client.Initialize(ctx, "dida-cli", "0.1.0"); err != nil {
+		return nil, "", 0, false, err
+	}
+	tools, err := client.Tools(ctx)
+	if err != nil {
+		return nil, "", 0, false, err
+	}
+	saveCachedMCPTools(credFP, mcpURL, client.ToolListCacheScope, client.ToolListTTLMs, tools, now)
+	return tools, client.ToolListCacheScope, client.ToolListTTLMs, false, nil
+}
+
 func runOfficialTools(args []string, jsonOut bool, stdout io.Writer, stderr io.Writer) int {
 	limit, full, err := parseOfficialToolsFlags(args)
 	if err != nil {
@@ -171,12 +192,7 @@ func runOfficialTools(args []string, jsonOut bool, stdout io.Writer, stderr io.W
 		return failTyped("official tools", "auth", err.Error(), "set DIDA365_TOKEN to the official dida365 API token", jsonOut, stdout, stderr)
 	}
 	client := officialmcp.NewClient(token)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := client.Initialize(ctx, "dida-cli", "0.1.0"); err != nil {
-		return failTyped("official tools", "api", err.Error(), "", jsonOut, stdout, stderr)
-	}
-	tools, err := client.Tools(ctx)
+	tools, cacheScope, ttlMs, cacheHit, err := loadOfficialToolsCached(client)
 	if err != nil {
 		return failTyped("official tools", "api", err.Error(), "", jsonOut, stdout, stderr)
 	}
@@ -192,8 +208,9 @@ func runOfficialTools(args []string, jsonOut bool, stdout io.Writer, stderr io.W
 		"total":      total,
 		"limit":      limit,
 		"compact":    !full,
-		"cacheScope": client.ToolListCacheScope,
-		"ttlMs":      client.ToolListTTLMs,
+		"cacheScope": cacheScope,
+		"ttlMs":      ttlMs,
+		"cacheHit":   cacheHit,
 	}
 	data := map[string]any{"tools": tools}
 	if jsonOut {
@@ -212,19 +229,24 @@ func runOfficialShow(args []string, jsonOut bool, stdout io.Writer, stderr io.Wr
 		return failTyped("official show", "auth", err.Error(), "set DIDA365_TOKEN to the official dida365 API token", jsonOut, stdout, stderr)
 	}
 	client := officialmcp.NewClient(token)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := client.Initialize(ctx, "dida-cli", "0.1.0"); err != nil {
+	tools, _, _, _, err := loadOfficialToolsCached(client)
+	if err != nil {
 		return failTyped("official show", "api", err.Error(), "", jsonOut, stdout, stderr)
 	}
-	tool, err := client.ToolSchema(ctx, args[0])
-	if err != nil {
-		return failTyped("official show", "not_found", err.Error(), "", jsonOut, stdout, stderr)
+	var found *officialmcp.Tool
+	for i := range tools {
+		if tools[i].Name == args[0] {
+			found = &tools[i]
+			break
+		}
+	}
+	if found == nil {
+		return failTyped("official show", "not_found", fmt.Sprintf("official tool %q not found", args[0]), "", jsonOut, stdout, stderr)
 	}
 	if jsonOut {
-		return writeJSON(stdout, envelope{OK: true, Command: "official show", Data: map[string]any{"tool": tool}})
+		return writeJSON(stdout, envelope{OK: true, Command: "official show", Data: map[string]any{"tool": found}})
 	}
-	fmt.Fprintf(stdout, "Official tool: %s\n", tool.Name)
+	fmt.Fprintf(stdout, "Official tool: %s\n", found.Name)
 	return 0
 }
 
