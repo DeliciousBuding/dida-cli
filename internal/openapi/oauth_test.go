@@ -300,21 +300,6 @@ func TestBasicAuth(t *testing.T) {
 	}
 }
 
-func TestSummarizeBody(t *testing.T) {
-	short := summarizeBody("hello")
-	if short != "hello" {
-		t.Fatalf("summarizeBody(short) = %q", short)
-	}
-	long := summarizeBody(strings.Repeat("x", 500))
-	if len(long) != 303 || !strings.HasSuffix(long, "...") {
-		t.Fatalf("summarizeBody(long) len = %d, suffix = %q", len(long), long[len(long)-5:])
-	}
-	trimmed := summarizeBody("  hello  ")
-	if trimmed != "hello" {
-		t.Fatalf("summarizeBody(trimmed) = %q", trimmed)
-	}
-}
-
 func TestExchangeCodeWithMockServer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/oauth/token" {
@@ -369,19 +354,18 @@ func TestExchangeCodeWithMockServer(t *testing.T) {
 
 func TestExchangeCodeHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/oauth/token" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
 	}))
 	defer server.Close()
 
-	// Since ExchangeCode uses DefaultAuthBaseURL which is const, we test the error path
-	// by creating a context and testing directly
-	_, err := ExchangeCode(context.Background(), "id", "secret", "bad-code", "http://127.0.0.1:17890/callback", "tasks:read")
-	if err == nil {
-		// This might succeed if the real server is reachable; that's ok
-		return
+	_, err := exchangeCodeAt(context.Background(), server.URL, "id", "secret", "bad-code", "http://127.0.0.1:17890/callback", "tasks:read")
+	if err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+		t.Fatalf("exchangeCodeAt() error = %v, want HTTP 400", err)
 	}
-	// Error is expected since we can't override DefaultAuthBaseURL
 }
 
 func TestRevokeTokenAt(t *testing.T) {

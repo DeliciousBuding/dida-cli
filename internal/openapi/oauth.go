@@ -142,12 +142,17 @@ func AuthorizationURL(clientID string, redirectURI string, scope string, state s
 }
 
 func ExchangeCode(ctx context.Context, clientID string, clientSecret string, code string, redirectURI string, scope string) (*TokenResponse, error) {
+	return exchangeCodeAt(ctx, DefaultAuthBaseURL, clientID, clientSecret, code, redirectURI, scope)
+}
+
+func exchangeCodeAt(ctx context.Context, baseURL string, clientID string, clientSecret string, code string, redirectURI string, scope string) (*TokenResponse, error) {
 	values := url.Values{}
 	values.Set("grant_type", "authorization_code")
 	values.Set("code", code)
 	values.Set("scope", scope)
 	values.Set("redirect_uri", redirectURI)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, DefaultAuthBaseURL+"/oauth/token", strings.NewReader(values.Encode()))
+	endpoint := strings.TrimRight(baseURL, "/") + "/oauth/token"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(values.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("build token request: %w", err)
 	}
@@ -273,14 +278,6 @@ func TokenStatus() map[string]any {
 func basicAuth(user string, pass string) string {
 	raw := user + ":" + pass
 	return base64.StdEncoding.EncodeToString([]byte(raw))
-}
-
-func summarizeBody(body string) string {
-	body = strings.TrimSpace(body)
-	if len(body) > 300 {
-		return body[:300] + "..."
-	}
-	return body
 }
 
 func redactToken(token string) string {

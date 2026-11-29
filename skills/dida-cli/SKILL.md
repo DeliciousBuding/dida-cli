@@ -122,7 +122,8 @@ dida task parent <task-id> --parent <parent-task-id> --project <project-id> --dr
 
 Use first-class task field flags instead of raw payloads: `--content`, `--desc`, `--start`, `--due`, `--timezone`, `--tag`, `--tags`, `--item`, `--column`, `--reminder`, `--repeat`, `--repeat-from`, `--repeat-flag`, `--occurrence`, `--all-day`, and `--floating`.
 
-Important Web API update behavior:
+Important Web API update and recurrence behavior:
+- When creating a recurring task, pass `--repeat "RRULE:..."` and `--repeat-flag "RRULE:..."` together with `--repeat-from "<RFC3339>"` (bare rules without the `RRULE:` prefix can be ignored by the Web API), and verify the saved rule on the `repeatFlag` field returned by `dida task get <task-id> --json`.
 - Standard `dida task update` (without `--occurrence`) sends only the flags you specify, and the Web API clears omitted `startDate`/`dueDate`/`repeatFlag` fields. Read the task first with `dida task get <task-id> --json` and pass existing schedule/repeat fields when updating a scheduled or recurring task as a whole.
 - To reschedule **only one occurrence** of a recurring task through the Web API, pass its original time as `--occurrence <rfc3339-or-local-time>` and supply `--start`, `--due`, or both. Omit `--repeat`, `--repeat-from`, and `--repeat-flag`. The preview reads the current series, validates the occurrence against the RRULE, and shows the planned series update and detached task. Unsupported rules (`repeatFrom=2`, `ERULE:`) and unmatched occurrences fail before writing.
 

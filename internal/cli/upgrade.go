@@ -340,10 +340,6 @@ func findChecksumsAsset(release *githubRelease) *githubAsset {
 	return nil
 }
 
-func downloadBytesProgress(httpClient *http.Client, url string, progress io.Writer) ([]byte, error) {
-	return downloadBytesProgressContext(context.Background(), httpClient, url, progress)
-}
-
 func downloadBytesProgressContext(ctx context.Context, httpClient *http.Client, url string, progress io.Writer) ([]byte, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: artifactDownloadTimeout}

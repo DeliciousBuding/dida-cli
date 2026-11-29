@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -434,9 +435,9 @@ func TestDownloadBytesProgressRetriesTransientHTTPStatus(t *testing.T) {
 	}))
 	defer server.Close()
 
-	data, err := downloadBytesProgress(nil, server.URL, nil)
+	data, err := downloadBytesProgressContext(context.Background(), nil, server.URL, nil)
 	if err != nil {
-		t.Fatalf("downloadBytesProgress() error = %v", err)
+		t.Fatalf("downloadBytesProgressContext() error = %v", err)
 	}
 	if string(data) != "ok" {
 		t.Fatalf("data = %q, want ok", string(data))
@@ -463,9 +464,9 @@ func TestDownloadBytesProgressRetriesRateLimitStatus(t *testing.T) {
 	}))
 	defer server.Close()
 
-	data, err := downloadBytesProgress(nil, server.URL, nil)
+	data, err := downloadBytesProgressContext(context.Background(), nil, server.URL, nil)
 	if err != nil {
-		t.Fatalf("downloadBytesProgress() error = %v", err)
+		t.Fatalf("downloadBytesProgressContext() error = %v", err)
 	}
 	if string(data) != "ok" {
 		t.Fatalf("data = %q, want ok", string(data))

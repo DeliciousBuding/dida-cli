@@ -1200,10 +1200,6 @@ func printOfficialHabitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Manage habits using the official MCP API.")
 }
 
-func parseHabitCreateArgs(args []string) (map[string]any, error) {
-	return parseOfficialPayloadFlags(args)
-}
-
 func parseHabitCreateWriteArgs(args []string) (map[string]any, bool, error) {
 	payload, dryRun, err := parseOfficialPayloadWriteFlags(args)
 	if err != nil {
@@ -1444,19 +1440,6 @@ func printOfficialFocusHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "  dida official focus delete <focus-id> --type 0|1 --yes [--dry-run] [--json]")
 	fmt.Fprintln(stdout, "")
 	fmt.Fprintln(stdout, "Manage focus sessions using the official MCP API. Type 0 is Pomodoro; type 1 is timing.")
-}
-
-func parseOfficialYesFlag(args []string) (bool, error) {
-	confirmed := false
-	for _, arg := range args {
-		switch arg {
-		case "--yes":
-			confirmed = true
-		default:
-			return false, fmt.Errorf("unknown flag %q", arg)
-		}
-	}
-	return confirmed, nil
 }
 
 func parseOfficialFocusIDTypeArgs(args []string) (map[string]any, error) {

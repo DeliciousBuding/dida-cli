@@ -6,7 +6,7 @@ DidaCLI ships a repo-local skill at:
 skills/dida-cli/SKILL.md
 ```
 
-The skill is plain Markdown with standard front matter, so it can be copied or symlinked into agents that support local skills.
+The skill is plain Markdown with standard front matter, so it can be copied or symlinked into agents that support local skills. For native plugin installation (which bundles both the workflow skill and the official remote `dida365` MCP server), use `python3 scripts/install-agent-plugin.py codex` or `claude` (see [`../plugins/dida-cli/README.md`](../plugins/dida-cli/README.md)).
 
 ## Codex
 

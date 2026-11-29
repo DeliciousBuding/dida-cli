@@ -1,6 +1,6 @@
 {
   "name": "dida-cli",
-  "version": "0.1.0",
+  "version": "0.2.11",
   "description": "Dida365 and TickTick workflows with DidaCLI plus the official Dida365 MCP server.",
   "author": {
     "name": "Delicious233",
