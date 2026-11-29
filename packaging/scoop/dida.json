@@ -1,18 +1,18 @@
 {
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "JSON-first CLI for Dida365 and TickTick.",
   "homepage": "https://github.com/DeliciousBuding/dida-cli",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/DeliciousBuding/dida-cli/releases/download/v0.2.10/dida_v0.2.10_windows_amd64.zip",
-      "hash": "5f27d5336cff6a9526d2b00a063d3b3bc0c946ca94ec8438b5d9b1603720d086",
-      "extract_dir": "dida_v0.2.10_windows_amd64"
+      "url": "https://github.com/DeliciousBuding/dida-cli/releases/download/v0.2.11/dida_v0.2.11_windows_amd64.zip",
+      "hash": "573d7f01010a44c722627f90a7a6074ead3fbc51d95c7ea3959469abb5f3a2da",
+      "extract_dir": "dida_v0.2.11_windows_amd64"
     },
     "arm64": {
-      "url": "https://github.com/DeliciousBuding/dida-cli/releases/download/v0.2.10/dida_v0.2.10_windows_arm64.zip",
-      "hash": "50a4d45e91285073bd145accbabb4c5a73ee983ed440990a3aaeeaf6e0a41669",
-      "extract_dir": "dida_v0.2.10_windows_arm64"
+      "url": "https://github.com/DeliciousBuding/dida-cli/releases/download/v0.2.11/dida_v0.2.11_windows_arm64.zip",
+      "hash": "70463e5f5bd97902956ea3eb7b85fae2c83707a67743bd049b41c2752de26204",
+      "extract_dir": "dida_v0.2.11_windows_arm64"
     }
   },
   "bin": "dida.exe",

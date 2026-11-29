@@ -22,7 +22,7 @@ The end state is not "one giant code dump". The end state is:
 - strong docs
 - repeatable verification
 
-## Current Baseline (as of v0.2.11)
+## Current Baseline
 
 Latest release: `v0.2.11` (2026-11-29).
 
@@ -37,7 +37,7 @@ Latest release: `v0.2.11` (2026-11-29).
 ### Distribution
 
 - GitHub Releases: 6-platform binary archives + checksums.txt + package-manager repo export artifact
-- `install.sh` / `install.ps1`: smoke-tested on Linux/macOS/Windows, with `DIDA_DOWNLOAD_BASE` mirror support
+- `install.sh` / `install.ps1`: Linux and Windows installer smoke, with `DIDA_DOWNLOAD_BASE` mirror support. Native macOS installer smoke remains pending.
 - npm: `@delicious233/dida-cli` with postinstall binary download
 - `dida upgrade`: self-update with SHA-256 verification, `--dry-run`, `--version`, `checksums.txt` fallback, and `DIDA_DOWNLOAD_BASE` mirror support
 - CI: tag-triggered release, provenance, release gates, npm auto-publish with visibility check, and optional Homebrew/Scoop repo sync
@@ -416,10 +416,8 @@ Priority order:
 - `checksums.txt`
 - release notes with install commands
 
-Status: implemented and published through `v0.2.10`; releases include
-six platform archives, `checksums.txt`, npm OIDC provenance, archive attestations,
-and a package-manager repo export artifact handoff.
-Workflow-dispatch trigger exists for manual re-triggering.
+The [release workflow](docs/distribution.md) publishes six platform archives,
+`checksums.txt`, archive attestations, and a package-manager export artifact.
 
 ### F2. Install Scripts
 
@@ -443,10 +441,8 @@ Native macOS installer smoke remains pending.
 - `bin/dida` forwards to the downloaded binary
 - npm auto-publish on tag push (release workflow)
 
-Status: published as `@delicious233/dida-cli@0.2.10` with npm README metadata
-and GitHub Actions OIDC trusted publishing.
-npm auto-publish on tag push is in the release workflow. Postinstall binary
-download is covered by Windows and Linux npm install smoke jobs.
+Tag releases publish `@delicious233/dida-cli` through npm Trusted Publishing.
+Windows and Linux npm install smoke jobs verify the postinstall download.
 
 ### F4. Homebrew / Scoop
 
@@ -505,7 +501,7 @@ package id, and local validation boundary before a maintainer uses
 | Homebrew tap | Medium | Run package-manager smoke preflight on a Homebrew host, then create and publish external repo `homebrew-dida` |
 | Scoop bucket | Medium | Run package-manager smoke preflight on a Scoop host, then create and publish external repo `scoop-bucket` |
 | winget submission preflight | Done | `scripts/winget-submission-preflight.sh` checks release URL, package id, and local validation boundary before manifest generation |
-| Website polish | Done | Pages homepage now matches `v0.2.6` install, auth, schema, task latest, completion, and security paths; release-check validates it |
+| Website polish | Done | Release preflight verifies the Pages homepage against the release metadata |
 | Live smoke backlog | Medium | OpenAPI/Official MCP reads and disposable writes where account state allows |
 
 ### G3. v0.4.0+ (long-term)

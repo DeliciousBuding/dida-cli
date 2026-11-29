@@ -55,6 +55,12 @@ def main() -> int:
     require(portable.get("$schema") == PLUGIN_SCHEMA, "portable plugin schema is incorrect")
     require(portable.get("name") == "dida-cli", "portable plugin name must be dida-cli")
     require(claude.get("name") == "dida-cli", "Claude plugin name must be dida-cli")
+    marketplace_version = claude_marketplace.get("plugins", [{}])[0].get("version")
+    require(
+        bool(portable.get("version"))
+        and portable.get("version") == claude.get("version") == marketplace_version,
+        "plugin manifest and marketplace versions must match and be non-empty",
+    )
     require_keys(portable_mcp, {"$schema", "mcpServers"}, "portable mcp.json")
     require(portable_mcp.get("$schema") == MCP_SCHEMA, "portable MCP schema is incorrect")
     portable_server = portable_mcp.get("mcpServers", {}).get("dida365", {})

@@ -15,8 +15,8 @@ Claude's `http` transport name.
 
 ## Install
 
-Run the installer from a checkout; by default it installs the plugin
-marketplace from GitHub `main`:
+Run the installer from the repository root. It uses the plugin marketplace
+from GitHub `main` by default.
 
 ```bash
 python3 scripts/install-agent-plugin.py codex
@@ -25,8 +25,8 @@ python3 scripts/install-agent-plugin.py claude
 
 On Windows, replace `python3` with `python`.
 
-Pass `--local` to test the plugin files in the current checkout instead of the
-GitHub marketplace. `--source <owner/repo[@ref]>` selects another Git source.
+Pass `--local` to test the plugin files on disk.
+`--source <owner/repo[@ref]>` selects another Git source.
 
 The installer installs `@delicious233/dida-cli` globally when `dida` is missing
 and then runs its checksum-verified self-updater, so a lagging npm release does

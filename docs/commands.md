@@ -4,6 +4,8 @@ This page documents the stable command surface. Prefer `--json` when calling Did
 
 Use `--compact` or `--brief` on task-heavy reads when an agent only needs IDs, titles, dates, priority, status, column, and tags. Compact output omits large text, checklist, reminder, and raw fields.
 
+Set `DIDA_JSON_COMPACT=1` with `--json` to remove indentation while preserving the JSON fields.
+
 ## Auth
 
 ```bash
@@ -188,6 +190,8 @@ saved local official MCP token. Use `dida official call ...` for newly
 published or low-frequency tools after checking
 `dida official show <tool-name> --json`; prefer first-class
 `official project/task/habit/focus` wrappers for normal work.
+`official tools` and `official show` cache the catalog according to the server's
+TTL when provided. Set `DIDA_MCP_TOOLS_CACHE=0` to fetch it on each call.
 
 For OpenAPI OAuth setup, read `default_redirect_uri`, `default_scope`, and
 `next` from `dida openapi doctor --json`. Configure the developer app redirect
@@ -459,7 +463,8 @@ dida sync all --json
 dida sync checkpoint <checkpoint> --json
 ```
 
-`sync all` returns the latest checkpoint in `meta.checkpoint`.
+`sync all` fetches a fresh snapshot and returns the latest checkpoint in `meta.checkpoint`.
+Reads such as `task get` and `task today` can reuse a local Web API snapshot for up to 10 seconds by default. Set `DIDA_SYNC_CACHE_TTL=0` to disable snapshot caching or use a Go duration such as `30s` to tune it (maximum `5m`).
 
 `sync checkpoint` returns both a normalized `data.view` and raw-compatible `data.deltas` for task additions, updates, deletes, order changes, and reminder changes.
 

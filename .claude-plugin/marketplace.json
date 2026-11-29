@@ -10,7 +10,7 @@
       "name": "dida-cli",
       "source": "./plugins/dida-cli",
       "description": "DidaCLI workflows plus the official Dida365 MCP server",
-      "version": "0.1.0"
+      "version": "0.2.11"
     }
   ]
 }
